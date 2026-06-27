@@ -1,0 +1,4 @@
+int SetupTarget(void) {
+    JLINK_ExecCommand("DEVICE_SelectLoader BankAddr=0x90000000 Loader=at25sf128a_giga_r1");
+    return 0;
+}

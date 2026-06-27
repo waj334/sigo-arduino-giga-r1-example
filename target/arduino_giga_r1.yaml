@@ -1,0 +1,163 @@
+name: STM32H7 Series
+manufacturer:
+  id: 0x20
+  cc: 0x0
+generated_from_pack: true
+pack_file_release: 4.1.3
+variants:
+  - name: STM32H747XI
+    package_variants:
+      - STM32H747XIHx
+    cores:
+      - name: cm7
+        type: armv7em
+        core_access_options: !Arm
+          ap: !v1 0
+      - name: cm4
+        type: armv7em
+        core_access_options: !Arm
+          ap: !v1 3
+    memory_map:
+      - !Ram
+        name: ITCM
+        range:
+          start: 0x0
+          end: 0x10000
+        cores:
+          - cm7
+          - cm4
+      - !Nvm
+        name: BANK_1
+        range:
+          start: 0x8000000
+          end: 0x8100000
+        cores:
+          - cm7
+          - cm4
+        access:
+          write: false
+          boot: true
+      - !Nvm
+        name: BANK_2
+        range:
+          start: 0x8100000
+          end: 0x8200000
+        cores:
+          - cm7
+          - cm4
+        access:
+          write: false
+          boot: true
+      - !Ram
+        name: DTCM
+        range:
+          start: 0x20000000
+          end: 0x20020000
+        cores:
+          - cm7
+          - cm4
+      - !Ram
+        name: AXISRAM
+        range:
+          start: 0x24000000
+          end: 0x24080000
+        cores:
+          - cm7
+          - cm4
+      - !Ram
+        name: SRAM1
+        range:
+          start: 0x30000000
+          end: 0x30020000
+        cores:
+          - cm7
+          - cm4
+      - !Ram
+        name: SRAM2
+        range:
+          start: 0x30020000
+          end: 0x30040000
+        cores:
+          - cm7
+          - cm4
+      - !Ram
+        name: SRAM3
+        range:
+          start: 0x30040000
+          end: 0x30048000
+        cores:
+          - cm7
+          - cm4
+      - !Ram
+        name: SRAM4
+        range:
+          start: 0x38000000
+          end: 0x38010000
+        cores:
+          - cm7
+          - cm4
+      - !Nvm
+        name: QSPI_AT25SF128A
+        range:
+          start: 0x90000000
+          end: 0x91000000
+        cores:
+          - cm7
+          - cm4
+      - !Generic
+        name: SDRAM_BANK1
+        range:
+          start: 0xC0000000
+          end: 0xC0800000
+        cores:
+          - cm7
+          - cm4
+    flash_algorithms:
+      - stm32h7x_2048
+      - at25sf128a_giga_r1
+flash_algorithms:
+  - name: stm32h7x_2048
+    description: STM32H7x_2048
+    default: true
+    instructions: v/NPj3BHELUDRk/0gHDtTCBg7UgAaEDwBwDrTCBg60hgYQC/6EgAaQDwBAAAKPnR50jlTGBg50hgYORI5kwgYAC/5UgAHwBoAPAEAAAo+NHfSOFMEDwgYN5I20zE+AQBACAQvQFG2EjAaEDwAQDWStBg2UgIOABoQPABAML4DAEAIHBH0UjQSUhhAL/OSABpAPAEAAAo+dHMSM9JCGAAv81IAB8AaADwBAAAKPjRAL/FSABpAPAEAAAo+dHCSMBoIPAwAMBJyGAIRsBoQPAIAMhgCEbAaEDwgADIYAC/ukgAaQDwBAAAKPnRt0jAaCDwCAC1SchgAL+3SAAfAGgA8AQAACj40bRICDgAaCDwMACtScH4DAEIRtD4DAFA8AgAwfgMAQhG0PgMAUDwgADB+AwBAL+oSAAfAGgA8AQAACj40aVICDgAaCDwCACeScH4DAEAIHBHELUBRsHzQ0Kx8QBvN9Ox8QFvNNKXSEBpl0sYQ5VLWGEAv5NIAGkA8AQAACj50ZBIwGhH9jBzmEOOS9hgGEbAaAQjQ+oCIxhDikvYYBhGwGhA8IAA2GAAv4ZIAGkA8AQAACj50YNIwGgg8AQAgUvYYBhGAGkA8AEA6LMBIBC9gEgAaHxLGEN6S8P4FAEAv3xIAB8AaADwBAAAKPjReUgIOABoR/Ywc5hDckvD+AwBdEgIOABoovEIAwQkROoDIxhDbEvD+AwBGEbQ+AwBQPCAAMP4DAEAv2pIAB8AaADwBAAAKPjRZ0gIOABoIPAEAGBLw/gMAQDgB+BiSAAfAGgA8AEACLEBILnnACC35/C1A0YMRhZGGUY1RgAis/EAbw3Ts/EBbwrSAL9SSABpAPAEAAAo+dFQSE5PeGEK4AC/UEgAHwBoAPAEAAAo+NFKSExPOGCH4LPxAG8M07PxAW8J0kRIwGhH9jB3uENBT/hgAiD4YAzgQ0gIOABoR/Ywd7hDPE/H+AwBAiA+Twg/OGAgLAzTACIG4C9oaGgPYEhgCDUIMVIcBCr22yA8E+AAIgTgFfgBCwH4AQtSHKJC+NMAIgPg/yAB+AELUhzE8SAAkEL32AAk//dp/rPxAG8K07PxAW8H0gC/IkgAaQDwBAAAKPnRB+AAvyJIAB8AaADwBAAAKPjRG0gAaQAgsLGz8QBvCdOz8QFvBtIWSMBoIPACABRP+GAH4BZICDgAaCDwAgAQT8f4DAEBIPC9s/EAbwnTs/EBbwbSCkjAaCDwAgAIT/hgB+ALSAg4AGgg8AIABE/H+AwBACx/9HWvACDk55RFAlgAIABSAADvDyMBZ0Wrie/NFCEAUgAAAAA=
+    load_address: 0x20000008
+    pc_init: 0x7
+    pc_uninit: 0x65
+    pc_program_page: 0x263
+    pc_erase_sector: 0x157
+    pc_erase_all: 0x85
+    data_section_offset: 0x3dc
+    flash_properties:
+      address_range:
+        start: 0x8000000
+        end: 0x8200000
+      page_size: 0x400
+      erased_byte_value: 0xff
+      program_page_timeout: 100
+      erase_sector_timeout: 6000
+      sectors:
+        - size: 0x20000
+          address: 0x0
+  - name: at25sf128a_giga_r1
+    description: AT25SF128A QSPI on Arduino GIGA R1 WiFi
+    default: false
+    instructions: grAAIwGTAZuDQgHTArBwRwC/AZsBM/XnC7IHKfC1T+pDB0/wAwQFaE/wAgYE+gf0BvoH9iXqBAVF6gYFBWCFaEXqBAWFYMVoJeoEBMRgCtybAA8kAWqcQAL6A/Mh6gQBC0MDYvC9CDkPJENqCbKJAIxAikAj6gQDGkNCYvLnAAAFSAZLmmiSBgHVATj60bD6gPBACXBHAL+AlpgAAFAAUghKCUuZaIkHCNQBOgTQmWjIB/fVASLaYAEgcEcCIgAg2mBwR4CWmAAAUABSOLUERhVG//fV/6i5EEsbIkTwoGTaYGoeRPSAdA1EGmFcYQxKmGhABwjUAToE0JhoxAf31QEi2mABIDi9k/ggIAH4ASupQuzRveg4QP/3wr8AUABSQEIPABO1BEYBPAHSASAK4AEiDfEHAQUg//fI/xi5nfgHMNsH8NQCsBC9AACw8RBPLenwRwxGkUYm04MYs/ERTyLYAPHgRRlOGyff+GSAufWAP8pGKL9P9IA6//eB/5i5CvH/MwTrCgL3YDNhxvgUgLVhEEuxaEkHCNQBOwTQsWjIB/fVASPzYAEgDeCW+CAwBPgBO5RC7NH/93L/ACjz0bnrCglVRNLRvejwhwBQAFIDJQAFQEIPAAi1AUb/91D/SLkFSxsiQfSAcdpgWWG96AhA//dVvwi9AFAAUjRLB7XT+NQkCyEzSEL0gELD+NQk0/jgJELweALD+OAk0/h8JEL0gELD+Hwk0/h8JCL0gELD+HwkCSL/9+/+CSIMIf/36/4A9YBgCSICIf/35f4A9YBgCiIGIf/33/4JIgoh//fb/goiBiEA9YBg//fV/hpLGkpP9HpwAalaYBlKGmADIv/3vv6fIP/3If8gsQEiEEYDsF34BPud+AQwHyv20Z34BTCJK/LRnfgGMAEr7tFmIP/3kv8AKOnRmSD/943/AkYAKOPRQvIQcP/3mv7f5wC/AEACWAAMAlgAUABSAAIXABEAAAcAIHBHELUERgYg//dz/6C5//fE/oi5CksbIgTx4ETaYELyIFJaYZxh//fI/ii5TPJQML3oEED/9wO/ASAQvQC/AFAAUgi1BiD/91T/QLnHIP/3UP8guQNIvegIQP/38L4BIAi9gJaYALDxEE8t6fhDiEYVRizTSx6z8YB/KNIA8eBGwfGAc55CItgdTN/4dJD3sgYgx/WAd0dFKL9HRv/3Kf+ouf/3ev6QuRsj6hnjYHseI2HE+BSQpmETS6FoSQcI1AE7BNChaMgH99UBI+NgASAT4BX4ATuVQoT4IDDs0f/3bP4AKPPRQvIQcP/3qP4AKO3RuOsHCD5EydG96PiDAFAAUgIlAAFAQg8A8LUFRomwDEYWRhS5IEYJsPC9ICwnRmlGKEYovyAnOkb/95z+ACjy0WtGE/gBK7JCBdEBMLhC+NEFRCQa5ecBIOXn8LUNRomwFkYERo2xIC0vRmlGIEYovyAnOkb/937+A0YwuWpGEvgBG/BciEID0BxEIEYJsPC9ATO7QvPRHEQeRO0a4ucAAA==
+    pc_init: 0x1fd
+    pc_uninit: 0x2e5
+    pc_program_page: 0x34d
+    pc_erase_sector: 0x2e9
+    pc_erase_all: 0x329
+    pc_verify: 0x433
+    pc_blank_check: 0x3f1
+    data_section_offset: 0x24040478
+    flash_properties:
+      address_range:
+        start: 0x90000000
+        end: 0x91000000
+      page_size: 0x1000
+      erased_byte_value: 0xff
+      program_page_timeout: 1000
+      erase_sector_timeout: 6000
+      sectors:
+        - size: 0x1000
+          address: 0x0

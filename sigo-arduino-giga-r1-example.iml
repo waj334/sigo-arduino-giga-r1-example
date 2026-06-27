@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="WEB_MODULE" version="4">
+  <component name="Go" enabled="true">
+    <buildTags>
+      <option name="arch" value="arm" />
+      <option name="customFlags">
+        <array>
+          <option value="arm" />
+          <option value="cortexm" />
+          <option value="cortexm7" />
+          <option value="fpu" />
+          <option value="armv7m" />
+          <option value="armv7em" />
+          <option value="thumb" />
+          <option value="thumb2" />
+          <option value="stm32h7x7" />
+          <option value="stm32h747xi" />
+        </array>
+      </option>
+    </buildTags>
+  </component>
+  <component name="NewModuleRootManager" inherit-compiler-output="true">
+    <exclude-output />
+    <content url="file://$MODULE_DIR$">
+      <excludeFolder url="file://$MODULE_DIR$/.venv" />
+    </content>
+    <orderEntry type="jdk" jdkName="Python 3.14 (sigo-arduino-giga-r1-example)" jdkType="Python SDK" />
+    <orderEntry type="sourceFolder" forTests="false" />
+  </component>
+</module>

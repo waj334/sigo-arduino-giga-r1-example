@@ -1,0 +1,51 @@
+name: <family name>
+variants:
+- name: <chip name>
+  cores:
+  - name: main
+    type: armv6m
+    core_access_options: !Arm
+      ap: !v1 0
+  memory_map:
+  - !Nvm
+    range:
+      start: 0x0
+      end: 0x2000
+    cores:
+    - main
+  - !Ram
+    range:
+      start: 0x10000
+      end: 0x20000
+    cores:
+    - main
+    access:
+      boot: true
+  flash_algorithms:
+  - at25sf128a_giga_r1
+flash_algorithms:
+- name: at25sf128a_giga_r1
+  description: AT25SF128A QSPI on Arduino GIGA R1 WiFi
+  default: true
+  instructions: grAAIwGTAZuDQgHTArBwRwC/AZsBM/XnC7IHKfC1T+pDB0/wAwQFaE/wAgYE+gf0BvoH9iXqBAVF6gYFBWCFaEXqBAWFYMVoJeoEBMRgCtybAA8kAWqcQAL6A/Mh6gQBC0MDYvC9CDkPJENqCbKJAIxAikAj6gQDGkNCYvLnAAAFSAZLmmiSBgHVATj60bD6gPBACXBHAL+AlpgAAFAAUghKCUuZaIkHCNQBOgTQmWjIB/fVASLaYAEgcEcCIgAg2mBwR4CWmAAAUABSOLUERhVG//fV/6i5EEsbIkTwoGTaYGoeRPSAdA1EGmFcYQxKmGhABwjUAToE0JhoxAf31QEi2mABIDi9k/ggIAH4ASupQuzRveg4QP/3wr8AUABSQEIPABO1BEYBPAHSASAK4AEiDfEHAQUg//fI/xi5nfgHMNsH8NQCsBC9AACw8RBPLenwRwxGkUYm04MYs/ERTyLYAPHgRRlOGyff+GSAufWAP8pGKL9P9IA6//eB/5i5CvH/MwTrCgL3YDNhxvgUgLVhEEuxaEkHCNQBOwTQsWjIB/fVASPzYAEgDeCW+CAwBPgBO5RC7NH/93L/ACjz0bnrCglVRNLRvejwhwBQAFIDJQAFQEIPAAi1AUb/91D/SLkFSxsiQfSAcdpgWWG96AhA//dVvwi9AFAAUjRLB7XT+NQkCyEzSEL0gELD+NQk0/jgJELweALD+OAk0/h8JEL0gELD+Hwk0/h8JCL0gELD+HwkCSL/9+/+CSIMIf/36/4A9YBgCSICIf/35f4A9YBgCiIGIf/33/4JIgoh//fb/goiBiEA9YBg//fV/hpLGkpP9HpwAalaYBlKGmADIv/3vv6fIP/3If8gsQEiEEYDsF34BPud+AQwHyv20Z34BTCJK/LRnfgGMAEr7tFmIP/3kv8AKOnRmSD/943/AkYAKOPRQvIQcP/3mv7f5wC/AEACWAAMAlgAUABSAAIXABEAAAcAIHBHELUERgYg//dz/6C5//fE/oi5CksbIgTx4ETaYELyIFJaYZxh//fI/ii5TPJQML3oEED/9wO/ASAQvQC/AFAAUgi1BiD/91T/QLnHIP/3UP8guQNIvegIQP/38L4BIAi9gJaYALDxEE8t6fhDiEYVRizTSx6z8YB/KNIA8eBGwfGAc55CItgdTN/4dJD3sgYgx/WAd0dFKL9HRv/3Kf+ouf/3ev6QuRsj6hnjYHseI2HE+BSQpmETS6FoSQcI1AE7BNChaMgH99UBI+NgASAT4BX4ATuVQoT4IDDs0f/3bP4AKPPRQvIQcP/3qP4AKO3RuOsHCD5EydG96PiDAFAAUgIlAAFAQg8A8LUFRomwDEYWRhS5IEYJsPC9ICwnRmlGKEYovyAnOkb/95z+ACjy0WtGE/gBK7JCBdEBMLhC+NEFRCQa5ecBIOXn8LUNRomwFkYERo2xIC0vRmlGIEYovyAnOkb/937+A0YwuWpGEvgBG/BciEID0BxEIEYJsPC9ATO7QvPRHEQeRO0a4ucAAA==
+  pc_init: 0x1fd
+  pc_uninit: 0x2e5
+  pc_program_page: 0x34d
+  pc_erase_sector: 0x2e9
+  pc_erase_all: 0x329
+  pc_verify: 0x433
+  pc_blank_check: 0x3f1
+  data_section_offset: 0x24040478
+  flash_properties:
+    address_range:
+      start: 0x90000000
+      end: 0x91000000
+    page_size: 0x1000
+    erased_byte_value: 0xff
+    program_page_timeout: 1000
+    erase_sector_timeout: 6000
+    sectors:
+    - size: 0x1000
+      address: 0x0
+  cores:
+  - main

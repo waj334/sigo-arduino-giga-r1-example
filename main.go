@@ -1,0 +1,696 @@
+package main
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io"
+	"mailbox"
+	"net"
+	"net/http"
+	"os"
+	"pool"
+	"time"
+
+	"pkg.si-go.dev/chip/arm/cortexm"
+	_ "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
+	stm32h7x7 "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/dma2d"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/i2c"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/pin"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/qspi"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/sdio"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/timer"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/uart"
+	"pkg.si-go.dev/drivers/core/primitives"
+	"pkg.si-go.dev/drivers/core/primitives/color"
+	"pkg.si-go.dev/drivers/cypress/cyw4343w"
+	"pkg.si-go.dev/drivers/goodix/gt911"
+)
+
+const (
+	LEDR  = pin.PI12
+	LEDB  = pin.PE3
+	LEDG  = pin.PJ13
+	TIM2  = timer.TIM2
+	SDIO1 = sdio.SDIO1
+
+	BLEON = pin.PA10
+
+	WIFION       = pin.PB10
+	WIFIHOSTWAKE = pin.PI8
+
+	SDIO_D1  = pin.PC8
+	SDIO_D2  = pin.PC9
+	SDIO_D3  = pin.PC10
+	SDIO_D4  = pin.PC11
+	SDIO_CLK = pin.PC12
+	SDIO_CMD = pin.PD2
+
+	sdioFrequency = 50_000_000 // 50 Mhz
+
+	TOUCH_IRQ   = pin.PI1
+	TOUCH_RESET = pin.PI2
+
+	timescale = uint64(time.Microsecond)
+)
+
+type AppState uint32
+
+const (
+	AppStateInit AppState = iota
+	AppStateStartPoll
+	AppStateUploadCLM
+	AppStateBringUpWLAN
+	AppStateScanNetworks
+	AppStateJoinNetwork
+	AppStateWaitForIP
+	AppStateMakeRequest
+	AppStateDone
+	AppStateFatalError
+	AppStateIdle
+)
+
+var (
+	currentAppState = AppStateInit
+
+	// appCancel cancels the root application context. It is set once in main
+	// and invoked by terminal states (currently AppStateFatalError) to unwind
+	// the polling goroutine.
+	appCancel context.CancelFunc
+)
+
+//sigo:section .qspi_flash
+//go:embed 4343WA1.bin
+var firmware []byte
+
+//sigo:section .qspi_flash
+//go:embed 4343W1DX_CLM.bin
+var clm []byte
+
+//sigo:section .qspi_flash
+//go:embed 4343W1DX_NVRAM.bin
+var nvram []byte
+
+var (
+	QSPI = qspi.QSPI
+	I2C4 = i2c.I2C4
+	UART = uart.UART1
+
+	WifiHost = cyw4343w.New[sdio.SDIO, Cache]()
+	WLAN0    *net.NetInterface
+
+	TouchController *gt911.GT911[*i2c.I2C, pin.Pin]
+	TouchState      [10]struct {
+		Position primitives.Point[uint16]
+		Down     bool
+	}
+	TouchPoints  [10][10]gt911.TouchPoint
+	TouchMailbox mailbox.Mailbox[
+		[10]gt911.TouchPoint,
+		mailbox.Slice[[10]gt911.TouchPoint],
+	]
+
+	ArmRedraw = false
+)
+
+func init() {
+	// Prevent SysTick from driving timers.
+	cortexm.SysTickCanWake = false
+
+	os.Stdout = &cortexm.Semihosting
+
+	// Configure UART
+	err := UART.Configure(uart.Config{
+		Enable: true,
+		TX:     pin.PA9,
+		RX:     pin.PB7,
+		// FrameFormat:     uart.UsartFrame,
+		Baud:            115_200,
+		CharacterSize:   8,
+		NumStopBits:     1,
+		ReceiveEnabled:  true,
+		TransmitEnabled: true,
+	})
+
+	if err != nil {
+		fmt.Printf("Error configuring UART: %v\n", err)
+		panic(err)
+	}
+
+	os.Stdout = UART
+
+	err = TIM2.Configure(timer.Config{Enable: true})
+	if err != nil {
+		fmt.Printf("Error configuring TIM2: %v\n", err)
+		panic(err)
+	}
+	stm32h7x7.IrqTim2.SetPriority(1)
+
+	// Service the networking stack.
+	go net.Poll()
+
+	// Init the touch controller mailbox
+	TouchMailbox.Init(TouchPoints[:], mailbox.Coalesce)
+}
+
+func main() {
+	fmt.Println("Starting...")
+
+	// Root application context. appCancel is invoked by terminal states to
+	// tear down the polling goroutine.
+	var ctx context.Context
+	ctx, appCancel = context.WithCancel(context.Background())
+
+	// Drive the application state machine. Terminal states (Done, FatalError)
+	// block inside processState, so this loop never spins.
+	for {
+		processState(ctx)
+	}
+}
+
+func processTouch() {
+	if TouchController.Pending() {
+		if _, _, err := TouchController.HandleInterrupt(); err != nil {
+			fmt.Printf("Error handling touch interrupt: %v\n", err)
+		}
+	}
+
+	if points, ok := TouchMailbox.TryRecv(); ok {
+		seen := uint32(0)
+		for _, point := range points {
+			if int(point.ID) >= len(TouchState) || !point.Valid {
+				continue
+			}
+
+			//fmt.Printf("Touch [%d] X: %d Y: %d\n", point.ID, point.X, point.Y)
+
+			// Process touch.
+			TouchState[point.ID].Position = primitives.Point[uint16]{X: point.X, Y: point.Y}
+			TouchState[point.ID].Down = true
+			seen |= 1 << point.ID
+		}
+
+		// Update unseen touchpoints.
+		for i := range 10 {
+			if seen&(1<<i) == 0 {
+				TouchState[i].Down = false
+			}
+		}
+
+		if TouchState[0].Down {
+			ArmRedraw = true
+			//_ = renderFrame()
+		} else if ArmRedraw {
+			ArmRedraw = false
+		}
+	}
+}
+
+func configureLED() {
+	LEDR.SetMode(pin.Output)
+	LEDB.SetMode(pin.Output)
+	LEDG.SetMode(pin.Output)
+}
+
+func configureI2C() error {
+	fmt.Println("Configuring I2C...")
+	if err := I2C4.Configure(i2c.Config{
+		Enabled:        true,
+		SDA:            pin.PH12,
+		SCL:            pin.PB6,
+		ClockFrequency: 400_000,
+		Timing:         0x10B81F5B,
+	}); err != nil {
+		fmt.Println("I2C configuration failed:", err.Error())
+		return err
+	}
+	fmt.Println("Done configuring I2C")
+	return nil
+}
+
+func configureTouchController() error {
+	fmt.Println("Initializing touch controller...")
+	var err error
+	TouchController, err = gt911.NewGT911[*i2c.I2C, pin.Pin](
+		gt911.Config[*i2c.I2C, pin.Pin]{
+			I2C:         I2C4,
+			IRQ:         TOUCH_IRQ,
+			Reset:       TOUCH_RESET,
+			XResolution: DisplayWidth,
+			YResolution: DisplayHeight,
+			InputMode:   pin.Input,
+			OutputMode:  pin.Output,
+			IRQMode:     pin.RisingEdge,
+			OnTouch: func(points []gt911.TouchPoint) {
+				var p [10]gt911.TouchPoint
+				copy(p[:], points)
+				TouchMailbox.TrySend(p)
+			},
+			ReadInInterrupt: false,
+		})
+
+	if err != nil {
+		fmt.Println("touch controller creation failed:", err.Error())
+		return err
+	}
+
+	if err := TouchController.Init(); err != nil {
+		fmt.Println("touch controller init failed:", err.Error())
+		return err
+	}
+
+	info, err := TouchController.ReadInfo()
+	if err != nil {
+		fmt.Println("touch controller read info failed:", err.Error())
+		return err
+	}
+
+	fmt.Printf("Touch controller: %s v%d\n", string(info.ProductID[:]), info.Firmware)
+
+	if err := TouchController.VerifyConfig(); err != nil {
+		fmt.Println("touch controller configuration invalid:", err.Error())
+		return err
+	}
+
+	fmt.Println("Done initializing touch controller")
+	return nil
+}
+
+func configureQSPI() error {
+	fmt.Println("Initializing QSPI...")
+	if err := QSPI.Configure(qspi.Config{
+		Enable:        true,
+		Signaling:     qspi.QuadMode,
+		Selection:     qspi.Flash0,
+		Prescaler:     2,  // DIV2 = 100 Mhz on PLL2R (200 MHz)
+		Size:          23, // 16 MiB
+		CSHighCycles:  2,
+		FIFOThreshold: 0,
+		SampleShift:   true,
+
+		CLK:     pin.PF10,
+		BK1_NCS: pin.PG6,
+		BK1_IO0: pin.PD11,
+		BK1_IO1: pin.PD12,
+		BK1_IO2: pin.PE2,
+		BK1_IO3: pin.PF6,
+	}); err != nil {
+		fmt.Println("qspi configure failed:", err.Error())
+		return err
+	}
+
+	if err := enableQuadMode(); err != nil {
+		fmt.Println("qspi QE enable failed:", err.Error())
+		return err
+	}
+
+	if err := QSPI.MapMemory(&qspi.Command{
+		Instruction: 0x6B,
+		InstrLines:  qspi.LinesSingle,
+		AddrLines:   qspi.LinesSingle,
+		AddrSize:    qspi.AddrSize24,
+		DummyCycles: 8,
+		DataLines:   qspi.LinesQuad,
+		Direction:   qspi.DirRead,
+		SIOO:        false,
+	}); err != nil {
+		fmt.Println("qspi map failed:", err.Error())
+		return err
+	}
+
+	fmt.Println("Done initializing QSPI")
+	return nil
+}
+
+func configureDMA2D() error {
+	fmt.Println("Initializing DMA2D...")
+	if err := dma2d.DMA2D.Configure(dma2d.Config{
+		Interrupt:      true,
+		Priority:       0x10,
+		DeadTimeEnable: true,
+		DeadTime:       128,
+	}); err != nil {
+		fmt.Printf("Error configuring DMA2D: %v\n", err)
+		return err
+	}
+	fmt.Println("Done initializing DMA2D")
+	return nil
+}
+
+func configureDisplay() error {
+	fmt.Println("Initializing GIGA Display...")
+	if err := initializeDisplay(); err != nil {
+		fmt.Printf("Error initializing display: %v\n", err)
+		return err
+	}
+	fmt.Println("Done initializing GIGA Display")
+	return nil
+}
+
+func configureSDIO() error {
+	fmt.Println("Configuring SDIO...")
+	SDIO_D1.SetSpeedMode(pin.VeryHighSpeed)
+	SDIO_D2.SetSpeedMode(pin.VeryHighSpeed)
+	SDIO_D3.SetSpeedMode(pin.VeryHighSpeed)
+	SDIO_D4.SetSpeedMode(pin.VeryHighSpeed)
+	SDIO_CLK.SetSpeedMode(pin.VeryHighSpeed)
+	SDIO_CMD.SetSpeedMode(pin.VeryHighSpeed)
+
+	SDIO_D1.SetPullMode(pin.PullUp)
+	SDIO_D2.SetPullMode(pin.PullUp)
+	SDIO_D3.SetPullMode(pin.PullUp)
+	SDIO_D4.SetPullMode(pin.PullUp)
+	SDIO_CLK.SetPullMode(pin.PullUp)
+	SDIO_CMD.SetPullMode(pin.PullUp)
+
+	WIFIHOSTWAKE.SetMode(pin.Input)
+	WIFION.SetMode(pin.Output)
+	WIFION.High()
+
+	BLEON.SetMode(pin.Output)
+	BLEON.High()
+
+	time.Sleep(time.Millisecond * 250)
+
+	stm32h7x7.IrqSdmmc1.SetPriority(2)
+	if err := SDIO1.Configure(sdio.Config{
+		Enable: true,
+		CK:     SDIO_CLK,
+		Dn: [8]pin.Pin{
+			SDIO_D1,
+			SDIO_D2,
+			SDIO_D3,
+			SDIO_D4,
+		},
+		CMD: SDIO_CMD,
+		DMA: true,
+	}); err != nil {
+		fmt.Printf("Error configuring SDIO: %v\n", err)
+		return err
+	}
+
+	fmt.Println("Done configuring SDIO")
+	return nil
+}
+
+func configureWifiHost() error {
+	fmt.Println("Configuring Wi-Fi host...")
+	if err := WifiHost.Configure(cyw4343w.Config[sdio.SDIO, Cache]{
+		Host:     SDIO1,
+		Firmware: firmware,
+		Nvram:    nvram,
+		Clm:      clm,
+
+		TxPool:      pool.MustNewFixed[Cache](txBacking[:], txSlotSize, 32),
+		RxPool:      pool.MustNewFixed[Cache](rxBacking[:], rxSlotSize, 32),
+		ControlPool: pool.MustNewFixed[Cache](ctrlBacking[:], ctrlSlotSize, 32),
+
+		//Debug: true,
+	}); err != nil {
+		fmt.Printf("Error configuring Wi-Fi host: %v\n", err)
+		return err
+	}
+	fmt.Println("Done configuring Wi-Fi host")
+
+	// Initialize the card.
+	fmt.Println("Initializing Wi-Fi card...")
+	if err := WifiHost.InitializeCard(); err != nil {
+		fmt.Printf("Error initializing Wi-Fi card: %v\n", err)
+		return err
+	}
+
+	// Reconfigure the SDIO host interface.
+	if err := SDIO1.Reconfigure(sdio.SecondaryConfig{
+		NegEdge:             false,
+		BusWidth:            sdio.Width4Bit,
+		BusSpeed:            sdio.Hs,
+		PowerSave:           false,
+		HardwareFlowControl: false,
+	}); err != nil {
+		fmt.Printf("Error reconfiguring SDIO: %v\n", err)
+		return err
+	}
+
+	if err := SDIO1.SetClockFrequency(sdioFrequency); err != nil {
+		fmt.Printf("Error setting SDIO clock frequency: %v\n", err)
+		return err
+	}
+
+	// Initialize the Wi-Fi subsystem.
+	if err := WifiHost.Initialize(); err != nil {
+		fmt.Printf("Error initializing Wi-Fi subsystem: %v\n", err)
+		return err
+	}
+
+	fmt.Println("Done initializing Wi-Fi card")
+	return nil
+}
+
+func stateInit(ctx context.Context) error {
+	// Configure the status LED.
+	configureLED()
+	setLEDColor(color.White)
+
+	// Configure the I2C Host.
+	if err := configureI2C(); err != nil {
+		return err
+	}
+
+	// Configure the touch controller.
+	if err := configureTouchController(); err != nil {
+		return err
+	}
+
+	// Configure QSPI.
+	if err := configureQSPI(); err != nil {
+		return err
+	}
+
+	// Configure DMA2D.
+	if err := configureDMA2D(); err != nil {
+		return err
+	}
+
+	// Configure the GIGA Display module.
+	if err := configureDisplay(); err != nil {
+		return err
+	}
+
+	// Configure the SDIO bus.
+	if err := configureSDIO(); err != nil {
+		return err
+	}
+
+	// Configure the Wi-Fi card on the SDIO bus.
+	if err := configureWifiHost(); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func stateStartPoll(ctx context.Context) {
+	go func() {
+		defer fmt.Println("Poll goroutine exited")
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+
+			_ = renderFrame()
+
+			// Process touch events from the touch controller.
+			processTouch()
+
+			// Process Wi-Fi events from the Wi-Fi host card.
+			if err := WifiHost.Poll(); err != nil {
+				fmt.Printf("Error occurred while polling Wi-Fi subsystem: %v\n", err)
+			}
+		}
+	}()
+}
+
+func stateUploadCLM(ctx context.Context) error {
+	fmt.Println("Loading CLM...")
+	if err := WifiHost.LoadClm(); err != nil {
+		fmt.Printf("Error loading CLM: %v\n", err)
+		return err
+	}
+	fmt.Println("Done loading CLM")
+	return nil
+}
+
+func stateBringUpWLAN(ctx context.Context) error {
+	fmt.Println("Bringing up Wi-Fi interface...")
+	if err := WifiHost.Up(); err != nil {
+		fmt.Printf("Error bringing up Wi-Fi interface: %v\n", err)
+		return err
+	}
+	fmt.Println("Done bringing up Wi-Fi interface")
+
+	// Print the MAC address.
+	if mac, err := WifiHost.MACAddress(); err != nil {
+		fmt.Printf("Error getting MAC address: %v\n", err)
+		return err
+	} else {
+		fmt.Printf("MAC: %02x:%02x:%02x:%02x:%02x:%02x\n",
+			mac[0], mac[1], mac[2], mac[3], mac[4], mac[5])
+	}
+
+	return nil
+}
+
+func stateScanNetworks(ctx context.Context) error {
+	fmt.Println("Scanning for Wi-Fi networks...")
+	if networks, err := WifiHost.ScanWifiNetworks(); err != nil {
+		fmt.Printf("Error scanning for Wi-Fi networks: %v\n", err)
+		return err
+	} else {
+
+		for _, network := range networks {
+			_, _ = fmt.Println(network)
+		}
+		fmt.Printf("Found %d networks\n", len(networks))
+	}
+	return nil
+}
+
+func stateJoinNetwork(ctx context.Context) error {
+	fmt.Printf("Joining WPA2 network...\n")
+	joinCtx, cancel := context.WithDeadline(ctx, time.Now().Add(30*time.Second))
+	err := WifiHost.JoinWPA2(joinCtx, ssid, passphrase)
+	cancel()
+	if err != nil {
+		fmt.Printf("Error joining WPA2 network: %v\n", err)
+		return err
+	}
+	fmt.Printf("Joined network %q\n", ssid)
+
+	// Only now that we're associated do we register the interface, which kicks
+	// off DHCP. Doing this before the join (as the original bring-up step did)
+	// starts DHCP discovery on a link that isn't up yet.
+	WLAN0 = net.RegisterNetDevice(WifiHost)
+	fmt.Println("Registered WiFi driver as net device")
+
+	return nil
+}
+
+func stateWaitForIP(ctx context.Context) {
+	// Wait for DHCP to assign an IP address.
+	fmt.Println("Waiting for IP address...")
+	for {
+		ip := WLAN0.IPAddress()
+		if ip != [4]byte{} {
+			fmt.Printf("IP: %d.%d.%d.%d\n", ip[0], ip[1], ip[2], ip[3])
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+
+	fmt.Printf("\n\n\n\n")
+}
+
+func stateMakeRequest(ctx context.Context) error {
+	resp, err := http.Get("http://httpforever.com")
+	if err != nil {
+		fmt.Printf("GET error: %s\n", err)
+		return err
+	}
+
+	_, err = io.Copy(os.Stdout, &resp.Body)
+	_ = resp.Body.Close()
+	if err != nil && !errors.Is(err, io.EOF) {
+		fmt.Printf("Copy error: %s\n", err)
+		return err
+	}
+
+	fmt.Printf("\n\n\n\n")
+	fmt.Println("Done!")
+	return nil
+}
+
+func stateDone(ctx context.Context) {
+	setLEDColor(color.Green)
+	select {}
+}
+
+func stateFatalError(ctx context.Context) {
+	// Cancel the root context first so the polling goroutine (and anything
+	// else selecting on ctx.Done()) unwinds before we park here. The select{}
+	// below yields, giving that goroutine a chance to observe cancellation.
+	if appCancel != nil {
+		appCancel()
+	}
+	setLEDColor(color.Red)
+	select {}
+}
+
+// processState runs exactly one step of the application state machine. Each
+// arm computes the next state and, where applicable, an error; the single
+// commit point at the bottom routes any error to AppStateFatalError. Keeping
+// transitions out of the individual arms makes it impossible to accidentally
+// overwrite an error transition with a success transition.
+func processState(ctx context.Context) {
+	var (
+		next = currentAppState
+		err  error
+	)
+
+	switch currentAppState {
+	case AppStateIdle:
+		// Do nothing.
+	case AppStateInit:
+		err = stateInit(ctx)
+		next = AppStateStartPoll
+	case AppStateStartPoll:
+		stateStartPoll(ctx)
+		next = AppStateUploadCLM
+	case AppStateUploadCLM:
+		err = stateUploadCLM(ctx)
+		next = AppStateBringUpWLAN
+	case AppStateBringUpWLAN:
+		err = stateBringUpWLAN(ctx)
+		next = AppStateScanNetworks
+	case AppStateScanNetworks:
+		err = stateScanNetworks(ctx)
+		next = AppStateJoinNetwork
+	case AppStateJoinNetwork:
+		err = stateJoinNetwork(ctx)
+		next = AppStateWaitForIP
+	case AppStateWaitForIP:
+		stateWaitForIP(ctx)
+		next = AppStateMakeRequest
+	case AppStateMakeRequest:
+		err = stateMakeRequest(ctx)
+		next = AppStateDone
+	case AppStateDone:
+		stateDone(ctx) // never returns
+		return
+	case AppStateFatalError:
+		stateFatalError(ctx) // never returns
+		return
+	default:
+		fmt.Printf("Unknown app state: %d\n", currentAppState)
+		currentAppState = AppStateFatalError
+		return
+	}
+
+	if err != nil {
+		fmt.Printf("State %d failed: %v\n", currentAppState, err)
+		currentAppState = AppStateFatalError
+		return
+	}
+
+	currentAppState = next
+}
+
+func setLEDColor(c color.Color) {
+	// The status LED is common-anode (active-low): driving a channel pin LOW
+	// lights it, which is why errorState/goodState use Low() to turn a channel
+	// on. Set() drives HIGH on true, so each channel must be inverted here.
+	LEDR.Set(c.R == 0)
+	LEDG.Set(c.G == 0)
+	LEDB.Set(c.B == 0)
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<Database>
+    <Device>
+        <ChipInfo Vendor="ST"
+                  Name="STM32H747XI_M7"
+                  Core="JLINK_CORE_CORTEX_M7" />
+
+        <FlashBankInfo Name="QSPI Flash (AT25SF128A)"
+                       BaseAddr="0x90000000"
+                       MaxSize="0x01000000"
+                       Loader="at25sf128a_giga_r1.FLM"
+                       LoaderType="FLASH_ALGO_TYPE_CMSIS"
+                       AlwaysPresent="1" />
+    </Device>
+</Database>
