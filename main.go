@@ -116,9 +116,6 @@ var (
 )
 
 func init() {
-	// Prevent SysTick from driving timers.
-	cortexm.SysTickCanWake = false
-
 	os.Stdout = &cortexm.Semihosting
 
 	// Configure UART
