@@ -1,5 +1,5 @@
 SIGOC ?= sigoc
-stack_size ?= 32000
+stack_size ?= 8192
 
 all:
 	$(SIGOC) build --dump-ir --work --cpu=stm32h747xi -g -O0 --float=hardfp --stack-size=$(stack_size) -o./bin/firmware.elf .
