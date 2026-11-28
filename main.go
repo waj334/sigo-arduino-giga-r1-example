@@ -23,6 +23,7 @@ import (
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/sdio"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/timer"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/uart"
+	regaxi "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/reg/axi"
 	"pkg.si-go.dev/drivers/core/primitives"
 	"pkg.si-go.dev/drivers/core/primitives/color"
 	"pkg.si-go.dev/drivers/cypress/cyw4343w/wifi"
@@ -144,7 +145,8 @@ func init() {
 		panic(err)
 	}
 
-	os.Stdout = UART
+	// Mirror standard output to the on-screen terminal.
+	os.Stdout = newConsoleStream(UART)
 
 	err = TIM2.Configure(timer.Config{Enable: true})
 	if err != nil {
@@ -192,7 +194,9 @@ func processTouch() {
 			//fmt.Printf("Touch [%d] X: %d Y: %d\n", point.ID, point.X, point.Y)
 
 			// Process touch.
-			TouchState[point.ID].Position = primitives.Point[uint16]{X: point.X, Y: point.Y}
+			// Report touches in the same orientation as the screen.
+			x, y := displayRotation.PointToLogical(int(point.X), int(point.Y), DisplayWidth, DisplayHeight)
+			TouchState[point.ID].Position = primitives.Point[uint16]{X: uint16(x), Y: uint16(y)}
 			TouchState[point.ID].Down = true
 			seen |= 1 << point.ID
 		}
@@ -332,14 +336,31 @@ func configureQSPI() error {
 func configureDMA2D() error {
 	fmt.Println("Initializing DMA2D...")
 	if err := dma2d.DMA2D.Configure(dma2d.Config{
-		Interrupt:      true,
-		Priority:       0x10,
-		DeadTimeEnable: true,
-		DeadTime:       128,
+		Interrupt: true,
+		Priority:  0x10,
+		// Keep dead time disabled so DMA2D runs at full throughput, and prevent
+		// LTDC FIFO underruns at the AXI bus matrix instead (below). Note that
+		// STM32H7 LTDC_ISR.FUIF is gated by LTDC_IER.FUIE, so underruns are
+		// invisible unless LTDC_IER is enabled.
+		DeadTimeEnable: false,
 	}); err != nil {
 		fmt.Printf("Error configuring DMA2D: %v\n", err)
 		return err
 	}
+
+	// Give LTDC (INI6) maximum read QoS over Cortex-M7 (INI2) and DMA2D (INI5),
+	// and limit DMA2D to 1 outstanding AXI read and 1 outstanding write so its
+	// SDRAM bursts cannot queue ahead of LTDC scanout and cause FIFO underruns
+	// (which manifest as RGB888 channel rotation and tearing).
+	regaxi.Axi.Axiini6readqos.SetArqos(15)
+	regaxi.Axi.Axiini2readqos.SetArqos(1)
+	regaxi.Axi.Axiini2writeqos.SetAwqos(1)
+	regaxi.Axi.Axiini5readqos.SetArqos(0)
+	regaxi.Axi.Axiini5writeqos.SetAwqos(0)
+	regaxi.Axi.Axiini5fnmod.SetReadissoverride(true)
+	regaxi.Axi.Axiini5fnmod.SetWriteissoverride(true)
+	cortexm.DSB()
+
 	fmt.Println("Done initializing DMA2D")
 	return nil
 }

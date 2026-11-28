@@ -19,39 +19,39 @@ const (
 	hseBypass = false
 
 	// PLL1:
-	//   HSI / 4 * 60 = 960 MHz VCO
+	//   HSE / 2 * 120 = 960 MHz VCO
 	//   PLL1P = 480 MHz SYSCLK
 	//   PLL1Q = 120 MHz SDMMC kernel
 	//   PLL1R = 480 MHz
-	pll1M = 4
-	pll1N = 60
+	pll1M = 2
+	pll1N = 120
 	pll1P = 2
 	pll1Q = 8
 	pll1R = 2
 
 	// PLL2:
-	//   HSI / 32 * 300 = 600 MHz VCO
+	//   HSE / 8 * 300 = 600 MHz VCO
 	//   PLL2P = 300 MHz
 	//   PLL2Q = 300 MHz
 	//   PLL2R = 200 MHz FMC/QSPI kernel
-	pll2M = 32
+	pll2M = 8
 	pll2N = 300
 	pll2P = 2
 	pll2Q = 2
 	pll2R = 3
 
 	// PLL3:
-	//   HSI / 16 * 95 = 380 MHz VCO
+	//   HSE / 4 * 95 = 380 MHz VCO
 	//   PLL3R = 38 MHz LTDC pixel clock (480x800 ST7701)
-	pll3M = 16
+	pll3M = 4
 	pll3N = 95
 	pll3P = 2
 	pll3Q = 7
 	pll3R = 10
 
-	pll1VCOHz = (hsiHz / pll1M) * pll1N
-	pll2VCOHz = (hsiHz / pll2M) * pll2N
-	pll3VCOHz = (hsiHz / pll3M) * pll3N
+	pll1VCOHz = (hseHz / pll1M) * pll1N
+	pll2VCOHz = (hseHz / pll2M) * pll2N
+	pll3VCOHz = (hseHz / pll3M) * pll3N
 
 	pll1PHz = pll1VCOHz / pll1P
 	pll1QHz = pll1VCOHz / pll1Q
@@ -146,8 +146,9 @@ func enableHSE(bypass bool) {
 }
 
 func configurePLLSource() {
-	// RCC PLL1/2/3 use HSI. HSE is enabled for DSIHOST wrapper PLL.
-	rcc.Rcc.Pllckselr.SetPllsrc(rcc.RegisterPllckselrFieldPllsrcEnumHsi)
+	// RCC PLL1/2/3 and the DSIHOST wrapper PLL all share the 16 MHz HSE crystal
+	// so the LTDC pixel clock and DSI lane-byte clock stay frequency-locked.
+	rcc.Rcc.Pllckselr.SetPllsrc(rcc.RegisterPllckselrFieldPllsrcEnumHse)
 
 	rcc.Rcc.Pllckselr.SetDivm1(pll1M)
 	rcc.Rcc.Pllckselr.SetDivm2(pll2M)
@@ -173,9 +174,9 @@ func configurePLLs() {
 	rcc.Rcc.Pllcfgr.SetPll3vcosel(false)
 
 	// PLL input ranges:
-	//   PLL1: HSI / 4  = 16 MHz
-	//   PLL2: HSI / 32 = 2 MHz
-	//   PLL3: HSI / 16 = 4 MHz
+	//   PLL1: HSE / 2 = 8 MHz
+	//   PLL2: HSE / 8 = 2 MHz
+	//   PLL3: HSE / 4 = 4 MHz
 	rcc.Rcc.Pllcfgr.SetPll1rge(rcc.RegisterPllcfgrFieldPll1rgeEnum8to16mhz)
 	rcc.Rcc.Pllcfgr.SetPll2rge(rcc.RegisterPllcfgrFieldPll2rgeEnum2to4mhz)
 	rcc.Rcc.Pllcfgr.SetPll3rge(rcc.RegisterPllcfgrFieldPll3rgeEnum4to8mhz)
@@ -278,7 +279,7 @@ func configurePeripheralKernelClocks() {
 	rcc.Rcc.D2ccip2r.Store(0)
 	rcc.Rcc.D3ccipr.Store(0)
 
-	// LTDC pixel clock comes from PLL3R = 30 MHz.
+	// LTDC pixel clock comes from PLL3R = 38 MHz.
 	// DSIHOST byte clock comes from the DSI wrapper PLL using HSE = 16 MHz.
 }
 
@@ -367,7 +368,7 @@ func setBoardFrequencies() {
 	hal.Divq3FrequencyHz = pll3QHz
 	hal.Divr3FrequencyHz = pll3RHz
 
-	hal.PllSourceFrequencyHz = hsiHz
+	hal.PllSourceFrequencyHz = hseHz
 
 	// RTC is not enabled in this bring-up.
 	hal.RtcSourceFrequencyHz = 0
