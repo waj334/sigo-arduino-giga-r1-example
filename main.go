@@ -25,7 +25,7 @@ import (
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/uart"
 	"pkg.si-go.dev/drivers/core/primitives"
 	"pkg.si-go.dev/drivers/core/primitives/color"
-	"pkg.si-go.dev/drivers/cypress/cyw4343w"
+	"pkg.si-go.dev/drivers/cypress/cyw4343w/wifi"
 	"pkg.si-go.dev/drivers/goodix/gt911"
 )
 
@@ -54,6 +54,11 @@ const (
 	TOUCH_RESET = pin.PI2
 
 	timescale = uint64(time.Microsecond)
+
+	// wifiCountry is the regulatory country code passed to the Wi-Fi firmware
+	// (two letter ISO code, or "XX" for worldwide). Empty keeps the country
+	// configured in the NVRAM image.
+	wifiCountry = ""
 )
 
 type AppState uint32
@@ -61,7 +66,6 @@ type AppState uint32
 const (
 	AppStateInit AppState = iota
 	AppStateStartPoll
-	AppStateUploadCLM
 	AppStateBringUpWLAN
 	AppStateScanNetworks
 	AppStateJoinNetwork
@@ -98,8 +102,12 @@ var (
 	I2C4 = i2c.I2C4
 	UART = uart.UART1
 
-	WifiHost = cyw4343w.New[sdio.SDIO, Cache]()
+	WifiHost = wifi.New[sdio.SDIO, Cache]()
 	WLAN0    *net.NetInterface
+
+	// scanResults holds the networks found by the scan state; the join state
+	// uses it to pick the target network's security type.
+	scanResults []wifi.ScanResult
 
 	TouchController *gt911.GT911[*i2c.I2C, pin.Pin]
 	TouchState      [10]struct {
@@ -264,7 +272,7 @@ func configureTouchController() error {
 		return err
 	}
 
-	fmt.Printf("Touch controller: %s v%d\n", string(info.ProductID[:]), info.Firmware)
+	fmt.Printf("Touch controller: GT%s v%d\n", info.ProductName(), info.Firmware)
 
 	if err := TouchController.VerifyConfig(); err != nil {
 		fmt.Println("touch controller configuration invalid:", err.Error())
@@ -394,7 +402,7 @@ func configureSDIO() error {
 
 func configureWifiHost() error {
 	fmt.Println("Configuring Wi-Fi host...")
-	if err := WifiHost.Configure(cyw4343w.Config[sdio.SDIO, Cache]{
+	if err := WifiHost.Configure(wifi.Config[sdio.SDIO, Cache]{
 		Host:     SDIO1,
 		Firmware: firmware,
 		Nvram:    nvram,
@@ -509,23 +517,22 @@ func stateStartPoll(ctx context.Context) {
 	}()
 }
 
-func stateUploadCLM(ctx context.Context) error {
-	fmt.Println("Loading CLM...")
-	if err := WifiHost.LoadClm(); err != nil {
-		fmt.Printf("Error loading CLM: %v\n", err)
-		return err
-	}
-	fmt.Println("Done loading CLM")
-	return nil
-}
-
 func stateBringUpWLAN(ctx context.Context) error {
+	// Start loads the CLM blob, configures the firmware (TX glomming, APSTA,
+	// country, event mask) and brings the radio up.
 	fmt.Println("Bringing up Wi-Fi interface...")
-	if err := WifiHost.Up(); err != nil {
+	if err := WifiHost.Start(wifi.StartOptions{Country: wifiCountry}); err != nil {
 		fmt.Printf("Error bringing up Wi-Fi interface: %v\n", err)
 		return err
 	}
 	fmt.Println("Done bringing up Wi-Fi interface")
+
+	if version, err := WifiHost.FirmwareVersion(); err == nil {
+		fmt.Printf("Firmware: %s\n", version)
+	}
+	if version, err := WifiHost.CLMVersion(); err == nil {
+		fmt.Printf("CLM: %s\n", version)
+	}
 
 	// Print the MAC address.
 	if mac, err := WifiHost.MACAddress(); err != nil {
@@ -536,38 +543,74 @@ func stateBringUpWLAN(ctx context.Context) error {
 			mac[0], mac[1], mac[2], mac[3], mac[4], mac[5])
 	}
 
+	// Report link changes (association, key exchange, loss of the AP).
+	// The callback runs on the polling goroutine and must not call back into
+	// the driver.
+	WifiHost.SetLinkCallback(func(up bool) {
+		if up {
+			fmt.Println("Wi-Fi link up")
+		} else {
+			fmt.Println("Wi-Fi link down")
+		}
+	})
+
 	return nil
 }
 
 func stateScanNetworks(ctx context.Context) error {
 	fmt.Println("Scanning for Wi-Fi networks...")
-	if networks, err := WifiHost.ScanWifiNetworks(); err != nil {
+	scanCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	results, err := WifiHost.ScanNetworks(scanCtx, nil)
+	cancel()
+	if err != nil {
 		fmt.Printf("Error scanning for Wi-Fi networks: %v\n", err)
 		return err
-	} else {
-
-		for _, network := range networks {
-			_, _ = fmt.Println(network)
-		}
-		fmt.Printf("Found %d networks\n", len(networks))
 	}
+
+	scanResults = results
+	for _, r := range results {
+		name := r.SSID
+		if name == "" {
+			name = "<hidden>"
+		}
+		fmt.Printf("%-32s %02x:%02x:%02x:%02x:%02x:%02x ch %2d %4d dBm %s\n",
+			name,
+			r.BSSID[0], r.BSSID[1], r.BSSID[2], r.BSSID[3], r.BSSID[4], r.BSSID[5],
+			r.Channel, r.RSSI, r.Security.String())
+	}
+	fmt.Printf("Found %d networks\n", len(results))
 	return nil
 }
 
 func stateJoinNetwork(ctx context.Context) error {
-	fmt.Printf("Joining WPA2 network...\n")
+	// Use the security advertised by the strongest matching AP from the scan,
+	// falling back to WPA2-PSK (AES) when the network was not seen.
+	security := wifi.SecurityWPA2AESPSK
+	bestRSSI := int16(-128)
+	for _, r := range scanResults {
+		if r.SSID == ssid && r.RSSI > bestRSSI {
+			security = r.Security
+			bestRSSI = r.RSSI
+		}
+	}
+
+	fmt.Printf("Joining network %q (%s)...\n", ssid, security.String())
 	joinCtx, cancel := context.WithDeadline(ctx, time.Now().Add(30*time.Second))
-	err := WifiHost.JoinWPA2(joinCtx, ssid, passphrase)
+	err := WifiHost.Join(joinCtx, ssid, security, []byte(passphrase))
 	cancel()
 	if err != nil {
-		fmt.Printf("Error joining WPA2 network: %v\n", err)
+		fmt.Printf("Error joining network: %v\n", err)
 		return err
 	}
 	fmt.Printf("Joined network %q\n", ssid)
 
-	// Only now that we're associated do we register the interface, which kicks
-	// off DHCP. Doing this before the join (as the original bring-up step did)
-	// starts DHCP discovery on a link that isn't up yet.
+	if rssi, err := WifiHost.RSSI(); err == nil {
+		fmt.Printf("RSSI: %d dBm\n", rssi)
+	}
+
+	// Only now that the link is up and keyed do we register the interface,
+	// which kicks off DHCP. Registering earlier starts DHCP discovery on a
+	// link that isn't up yet.
 	WLAN0 = net.RegisterNetDevice(WifiHost)
 	fmt.Println("Registered WiFi driver as net device")
 
@@ -643,9 +686,6 @@ func processState(ctx context.Context) {
 		next = AppStateStartPoll
 	case AppStateStartPoll:
 		stateStartPoll(ctx)
-		next = AppStateUploadCLM
-	case AppStateUploadCLM:
-		err = stateUploadCLM(ctx)
 		next = AppStateBringUpWLAN
 	case AppStateBringUpWLAN:
 		err = stateBringUpWLAN(ctx)
