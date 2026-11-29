@@ -352,16 +352,22 @@ func configureDMA2D() error {
 	}
 
 	// Give LTDC (INI6) maximum read QoS over Cortex-M7 (INI2) and DMA2D (INI5),
-	// and limit DMA2D to 1 outstanding AXI read and 1 outstanding write so its
-	// SDRAM bursts cannot queue ahead of LTDC scanout and cause FIFO underruns
-	// (which manifest as RGB888 channel rotation and tearing).
+	// and limit FMC target (TARG1), Cortex-M7 (INI2), and DMA2D (INI5) to 1
+	// outstanding AXI read and 1 outstanding write. Keeping pending requests
+	// upstream of FMC's slave queue ensures LTDC (ARQOS=15) always wins the next
+	// arbitration slot, preventing FIFO underruns (RGB888 channel rotation /
+	// tearing) without needing DMA2D dead-time throttling.
 	regaxi.Axi.Axiini6readqos.SetArqos(15)
 	regaxi.Axi.Axiini2readqos.SetArqos(1)
 	regaxi.Axi.Axiini2writeqos.SetAwqos(1)
 	regaxi.Axi.Axiini5readqos.SetArqos(0)
 	regaxi.Axi.Axiini5writeqos.SetAwqos(0)
+	regaxi.Axi.Axiini2fnmod.SetReadissoverride(true)
+	regaxi.Axi.Axiini2fnmod.SetWriteissoverride(true)
 	regaxi.Axi.Axiini5fnmod.SetReadissoverride(true)
 	regaxi.Axi.Axiini5fnmod.SetWriteissoverride(true)
+	regaxi.Axi.Axitarg1fnmod.SetReadissoverride(true)
+	regaxi.Axi.Axitarg1fnmod.SetWriteissoverride(true)
 	cortexm.DSB()
 
 	fmt.Println("Done initializing DMA2D")
@@ -540,11 +546,21 @@ func stateStartPoll(ctx context.Context) {
 
 			// Process touch events from the touch controller.
 			processTouch()
+		}
+	}()
+
+	go func() {
+		for {
+			if ctx.Err() != nil {
+				return
+			}
 
 			// Process Wi-Fi events from the Wi-Fi host card.
 			if err := WifiHost.Poll(); err != nil {
 				fmt.Printf("Error occurred while polling Wi-Fi subsystem: %v\n", err)
 			}
+
+			time.Sleep(5 * time.Millisecond)
 		}
 	}()
 }

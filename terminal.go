@@ -15,7 +15,8 @@ import (
 const terminalHeightPercent = 60
 
 const (
-	terminalTabs = 8
+	terminalTabs       = 8
+	terminalHistoryCap = 256
 
 	terminalPanelColor = 0x90000000 // ARGB8888: translucent black
 	terminalTextColor  = 0xFFE8E8E8 // ARGB8888: opaque off-white
@@ -23,7 +24,18 @@ const (
 
 // terminalAtlasRAM holds a RAM copy of the font atlas for the current
 // rotation, so rasterizing text doesn't read glyphs from QSPI flash.
+//
+//sigo:align 32
 var terminalAtlasRAM [16 * 1024]byte
+
+// terminalLayerRAM holds the Console's A8 coverage layer in internal AXI SRAM
+// (DMA2D-readable, 240 MHz) instead of uncached SDRAM. Both landscape
+// (800x288) and portrait (480x480) terminal sizes fit in 230,400 bytes.
+//
+//sigo:section terminalLayerRAM .sram_axi
+//sigo:attribute retain
+//sigo:align 32
+var terminalLayerRAM [800 * 288]byte
 
 var terminalFont = graphics.Font{
 	Atlas:      assets.Font8x16,
@@ -35,33 +47,47 @@ var terminalFont = graphics.Font{
 	Fallback:   '?',
 }
 
+type terminalRowBlend struct {
+	slot int
+	n    int
+}
+
 // Terminal is a fixed-size, scrolling text console. Writes are interpreted
 // as a byte stream with minimal control handling: \n starts a new line, \r
 // returns to column 0, \t advances to the next tab stop, \b moves back one
 // column, ANSI escape sequences are discarded and each non-ASCII UTF-8 code
 // point is shown as one fallback glyph. Lines longer than the terminal wrap.
 //
-// Text is rasterized into a cached coverage layer, and only rows that
-// changed since the previous Draw are rasterized again.
+// Lines live in a ring buffer addressed by monotonic logical line IDs. Each
+// visible line maps to a slot (id % rows) in a cached coverage layer, so
+// scrolling moves rows via DMA2D BlendAt without shifting cell memory or
+// re-rasterizing unchanged rows.
 //
 // Write and Draw may be called from different goroutines.
 type Terminal struct {
 	mu           sync.Mutex
-	cells        []byte // rows*cols, row-major
 	cols         int
 	rows         int
-	history      []byte
-	historyStart int
-	historyCount int
-	scrollLines  int
+	capLines     int      // terminalHistoryCap + rows
+	lines        []byte   // capLines * cols, ring-indexed by id % capLines
+	lineVer      []uint32 // generation per ring entry; 0 means uninitialized
+	nextVer      uint32   // monotonic non-zero version counter
+	screenStart  uint64   // logical ID of top active screen row (scrollLines == 0)
+	historyCount int      // retained scrolled-off lines (0..terminalHistoryCap)
+	scrollLines  int      // lines scrolled back into history (0..historyCount)
 	col          int
-	row          int
+	row          int  // cursor row relative to screenStart (0..rows-1)
 	wrap         bool // cursor is past the last column; wrap before the next glyph
 	escape       byte // ANSI escape parser state
 
+	// Cached coverage layer and per-slot rasterization metadata.
+	// Only accessed from Draw (single render goroutine).
+	layerBuf []byte
 	layer    *graphics.AlphaLayer
-	dirty    []bool // row changed since it was last rasterized
-	drawnLen []int  // cells of each row currently rasterized in layer
+	slotID   []uint64           // logical line ID currently rasterized in slot s
+	slotVer  []uint32           // version rasterized in slot s (0 = invalid)
+	slotLen  []int              // trimmed character length rasterized in slot s
+	blends   []terminalRowBlend // per-row blend plan snapshotted under mu
 }
 
 // Escape parser states.
@@ -73,26 +99,32 @@ const (
 
 // newTerminal returns a blank cols x rows terminal.
 func newTerminal(cols, rows int) *Terminal {
+	capLines := terminalHistoryCap + rows
 	t := &Terminal{
-		cells:    make([]byte, cols*rows),
 		cols:     cols,
 		rows:     rows,
-		history:  make([]byte, 256*cols),
-		dirty:    make([]bool, rows),
-		drawnLen: make([]int, rows),
+		capLines: capLines,
+		lines:    make([]byte, capLines*cols),
+		lineVer:  make([]uint32, capLines),
+		slotID:   make([]uint64, rows),
+		slotVer:  make([]uint32, rows),
+		slotLen:  make([]int, rows),
+		blends:   make([]terminalRowBlend, rows),
 	}
 	for r := 0; r < rows; r++ {
-		t.clearRow(r)
+		t.clearLine(uint64(r))
 	}
 	return t
 }
 
 // newScreenTerminal returns a terminal spanning the full width of c and
 // terminalHeightPercent of its height, in whole font cells.
-func newScreenTerminal(c graphics.Canvas) *Terminal {
+func newScreenTerminal(c graphics.Canvas, layerBuf []byte) *Terminal {
 	cols := c.Width() / terminalFont.CellWidth
 	rows := c.Height() * terminalHeightPercent / 100 / terminalFont.CellHeight
-	return newTerminal(cols, rows)
+	t := newTerminal(cols, rows)
+	t.layerBuf = layerBuf
+	return t
 }
 
 // Size returns the terminal's size in pixels.
@@ -100,22 +132,25 @@ func (t *Terminal) Size() (w, h int) {
 	return t.cols * terminalFont.CellWidth, t.rows * terminalFont.CellHeight
 }
 
-func (t *Terminal) line(r int) []byte {
-	return t.cells[r*t.cols : (r+1)*t.cols]
+func (t *Terminal) bumpVer() uint32 {
+	t.nextVer++
+	if t.nextVer == 0 {
+		t.nextVer = 1
+	}
+	return t.nextVer
 }
 
-func (t *Terminal) clearRow(r int) {
-	line := t.line(r)
+func (t *Terminal) ringIndex(id uint64) int {
+	return int(id % uint64(t.capLines))
+}
+
+func (t *Terminal) clearLine(id uint64) {
+	ri := t.ringIndex(id)
+	line := t.lines[ri*t.cols : (ri+1)*t.cols]
 	for c := range line {
 		line[c] = ' '
 	}
-	t.dirty[r] = true
-}
-
-func (t *Terminal) markAllDirty() {
-	for r := range t.dirty {
-		t.dirty[r] = true
-	}
+	t.lineVer[ri] = t.bumpVer()
 }
 
 // newline moves the cursor to the start of the next line, scrolling the
@@ -127,28 +162,25 @@ func (t *Terminal) newline() {
 		t.row++
 		return
 	}
-	// Retain scrolled-off rows so provisioning reports can be reviewed.
-	index := (t.historyStart + t.historyCount) % 256
-	if t.historyCount == 256 {
-		t.historyStart = (t.historyStart + 1) % 256
-	} else {
+	// Retain scrolled-off rows in-place inside the ring buffer so provisioning
+	// reports can be reviewed without copying cells or re-rasterizing old rows.
+	if t.historyCount < terminalHistoryCap {
 		t.historyCount++
 	}
-	copy(t.history[index*t.cols:(index+1)*t.cols], t.line(0))
+	t.screenStart++
 	if t.scrollLines > 0 && t.scrollLines < t.historyCount {
 		t.scrollLines++
 	}
-	copy(t.cells, t.cells[t.cols:])
-	t.clearRow(t.rows - 1)
-	t.markAllDirty()
+	t.clearLine(t.screenStart + uint64(t.rows-1))
 }
 
 func (t *Terminal) put(c byte) {
 	if t.wrap {
 		t.newline()
 	}
-	t.cells[t.row*t.cols+t.col] = c
-	t.dirty[t.row] = true
+	ri := t.ringIndex(t.screenStart + uint64(t.row))
+	t.lines[ri*t.cols+t.col] = c
+	t.lineVer[ri] = t.bumpVer()
 	if t.col++; t.col == t.cols {
 		t.col = t.cols - 1
 		t.wrap = true
@@ -189,11 +221,13 @@ func (t *Terminal) Write(p []byte) (int, error) {
 				t.newline()
 			}
 			next := (t.col/terminalTabs + 1) * terminalTabs
-			t.dirty[t.row] = true
+			ri := t.ringIndex(t.screenStart + uint64(t.row))
+			base := ri * t.cols
 			for t.col < next && t.col < t.cols-1 {
-				t.cells[t.row*t.cols+t.col] = ' '
+				t.lines[base+t.col] = ' '
 				t.col++
 			}
+			t.lineVer[ri] = t.bumpVer()
 		case c == '\b':
 			if t.wrap {
 				t.wrap = false
@@ -229,61 +263,61 @@ func (t *Terminal) Scroll(lines int) {
 	if t.scrollLines > t.historyCount {
 		t.scrollLines = t.historyCount
 	}
-	t.markAllDirty()
-}
-
-func (t *Terminal) visibleLine(row int) []byte {
-	index := t.historyCount - t.scrollLines + row
-	if index < t.historyCount {
-		i := (t.historyStart + index) % 256
-		return t.history[i*t.cols : (i+1)*t.cols]
-	}
-	return t.line(index - t.historyCount)
 }
 
 // Draw renders the terminal's text onto dst with its top-left corner at the
-// logical position (x, y). Rows changed since the previous call are
-// rasterized into the cached layer first, then each non-empty row is blended
-// in a single DMA2D transfer covering just its text. The panel behind the
-// text (terminalPanelColor) is drawn by the caller.
+// logical position (x, y). Only rows whose logical line ID or version changed
+// since their slot was last rasterized are drawn into the cached layer; each
+// non-empty row is then blended from its ring slot via DMA2D BlendAt. The
+// panel behind the text (terminalPanelColor) is drawn by the caller.
 func (t *Terminal) Draw(dst graphics.Canvas, x, y int) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
 	cw, ch := terminalFont.CellWidth, terminalFont.CellHeight
 	w, h := t.Size()
 	rect := coredisplay.Rect{X: x, Y: y, W: w, H: h}
 	if !t.layer.Matches(dst, rect) {
-		t.layer = graphics.NewAlphaLayer(dst, rect)
+		if len(t.layerBuf) >= w*h {
+			t.layer = graphics.NewAlphaLayerWithBuffer(dst, rect, t.layerBuf)
+		} else {
+			t.layer = graphics.NewAlphaLayer(dst, rect)
+		}
 		if t.layer == nil {
 			return coredisplay.ErrInvalidSurface
 		}
 		terminalFont.CacheAtlas(dst.Rotation, terminalAtlasRAM[:])
-		for r := range t.drawnLen {
-			t.drawnLen[r] = 0
-		}
-		t.markAllDirty()
+		clear(t.slotVer)
 	}
 
+	t.mu.Lock()
+	firstID := t.screenStart - uint64(t.scrollLines)
 	for r := 0; r < t.rows; r++ {
-		line := t.visibleLine(r)
-		n := len(line)
-		for n > 0 && line[n-1] == ' ' {
-			n--
-		}
-		ry := y + r*ch
+		id := firstID + uint64(r)
+		ri := t.ringIndex(id)
+		ver := t.lineVer[ri]
+		slot := int(id % uint64(t.rows))
 
-		if t.dirty[r] {
-			t.layer.DrawText(&terminalFont, x, ry, unsafe.String(&line[0], n))
-			if old := t.drawnLen[r]; old > n {
-				t.layer.Clear(coredisplay.Rect{X: x + n*cw, Y: ry, W: (old - n) * cw, H: ch})
+		if t.slotID[slot] != id || t.slotVer[slot] != ver {
+			line := t.lines[ri*t.cols : (ri+1)*t.cols]
+			n := t.cols
+			for n > 0 && line[n-1] == ' ' {
+				n--
 			}
-			t.drawnLen[r] = n
-			t.dirty[r] = false
+			if n > 0 {
+				t.layer.DrawText(&terminalFont, x, y+slot*ch, unsafe.String(&line[0], n))
+			}
+			t.slotID[slot] = id
+			t.slotVer[slot] = ver
+			t.slotLen[slot] = n
 		}
 
-		if n > 0 {
-			if err := t.layer.Blend(dst, coredisplay.Rect{X: x, Y: ry, W: n * cw, H: ch}, terminalTextColor); err != nil {
+		t.blends[r] = terminalRowBlend{slot: slot, n: t.slotLen[slot]}
+	}
+	t.mu.Unlock()
+
+	for r := 0; r < t.rows; r++ {
+		b := t.blends[r]
+		if b.n > 0 {
+			src := coredisplay.Rect{X: x, Y: y + b.slot*ch, W: b.n * cw, H: ch}
+			if err := t.layer.BlendAt(dst, src, x, y+r*ch, terminalTextColor); err != nil {
 				return err
 			}
 		}
@@ -293,7 +327,7 @@ func (t *Terminal) Draw(dst graphics.Canvas, x, y int) error {
 
 // Console is the on-screen terminal. It receives everything written to
 // standard output once stdout is wrapped by newConsoleStream.
-var Console = newScreenTerminal(displayCanvas(0))
+var Console = newScreenTerminal(displayCanvas(0), terminalLayerRAM[:])
 
 // consoleStream tees standard output to the on-screen Console while keeping
 // the original stream (the UART) for input and as the primary output.

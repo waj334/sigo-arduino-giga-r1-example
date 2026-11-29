@@ -5,17 +5,18 @@ import (
 )
 
 const (
-	// SDPCM+BCD+ethernet maxframe, rounded to 32-byte cache lines.
-	txSlotSize  = 8192
-	txSlotCount = 8
+	// SDPCM+BDC+ethernet maxframe (~1538 B), rounded up to 2 KiB.
+	txSlotSize  = 2048
+	txSlotCount = 12
 
 	// IOCTL command + iovar name + payload, conservative.
 	ctrlSlotSize  = 512
 	ctrlSlotCount = 4
 
-	// RX frames are the same size class as TX.
-	rxSlotSize  = 8192
-	rxSlotCount = 4
+	// Size RX pool to hold both net.NetInterface.rx (8) and wifi event waiters (8)
+	// concurrently without exhausting buffers and dropping frames/events.
+	rxSlotSize  = 4096
+	rxSlotCount = 16
 )
 
 type Cache = cache.NoCache

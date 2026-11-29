@@ -19,7 +19,11 @@ const (
 	DisplayWidth  = 480
 	DisplayHeight = 800
 	DisplayBPP    = 3
-	DisplayStride = (DisplayWidth * DisplayBPP) + (12 * 128)
+	// 512 pixels = 1536 bytes = 24 * 64-byte AXI bursts = 3 * 512-byte SDRAM rows.
+	// At 1536 * 800 = 1.17 MiB (< 2 MiB), each framebuffer fits inside its own
+	// internal SDRAM bank (Bank 0 and Bank 1) so LTDC scanout and DMA2D drawing
+	// never contend for the same open SDRAM row.
+	DisplayStride = 512 * DisplayBPP
 	DisplaySize   = DisplayStride * DisplayHeight
 
 	LaneByteClockHz = dsiHostLaneByteHz
@@ -210,16 +214,30 @@ func updateLogoPosition(dst graphics.Canvas) (x, y int) {
 	return int(logoX), int(logoY)
 }
 
-//sigo:section framebuffers .sdram_framebuffer
+// Each framebuffer lives in its own 2 MiB internal SDRAM bank (Bank 0 at
+// 0xC0000000 and Bank 1 at 0xC0200000) while .heap occupies Banks 2 & 3
+// (0xC0400000..0xC07FFFFF), so LTDC scanout, DMA2D drawing, and CPU heap
+// traffic do not fight over open rows in the same internal bank.
+
+//sigo:section framebuffer0 .sdram_framebuffer.bank0
 //sigo:attribute retain
 //sigo:align 64
-var framebuffers [2][DisplaySize]byte
+var framebuffer0 [DisplaySize]byte
+
+//sigo:section framebuffer1 .sdram_framebuffer.bank1
+//sigo:attribute retain
+//sigo:align 64
+var framebuffer1 [DisplaySize]byte
 
 var Screen *gigadisplay.GigaDisplay
 
 func framebufferSurface(index int) coredisplay.Surface {
+	ptr := unsafe.Pointer(&framebuffer0[0])
+	if index != 0 {
+		ptr = unsafe.Pointer(&framebuffer1[0])
+	}
 	return coredisplay.Surface{
-		Ptr:    unsafe.Pointer(&framebuffers[index][0]),
+		Ptr:    ptr,
 		Len:    DisplaySize,
 		Width:  DisplayWidth,
 		Height: DisplayHeight,

@@ -6,12 +6,15 @@
 #define STACK_REGION DTCM
 
 #define HEAP_RESERVED_SECTIONS \
-    .sdram_framebuffer (NOLOAD) : ALIGN(64) \
+    .sdram_framebuffer (NOLOAD) : ALIGN(0x200000) \
     { \
         __sdram_framebuffer_start = .; \
+        KEEP(*(.sdram_framebuffer.bank0)) \
+        . = ALIGN(0x200000); \
+        KEEP(*(.sdram_framebuffer.bank1)) \
         KEEP(*(.sdram_framebuffer)) \
         KEEP(*(.sdram_framebuffer.*)) \
-        . = ALIGN(64); \
+        . = ALIGN(0x200000); \
         __sdram_framebuffer_end = .; \
     } > SDRAM_BANK1 \
     .sdram_bank1 (NOLOAD) : ALIGN(32) \

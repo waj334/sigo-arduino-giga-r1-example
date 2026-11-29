@@ -6,35 +6,75 @@ import (
 )
 
 const (
+	// Region 0: Entire 8 MiB SDRAM at 0xC0000000 — Write-Back, Read/Write-Allocate.
+	// Region 2 overrides the first 4 MiB (SDRAM internal Banks 0 & 1, holding
+	// framebuffer0 and framebuffer1) as non-cacheable so LTDC and DMA2D remain
+	// coherent without cache maintenance, while .heap (Banks 2 & 3, 4 MiB) stays
+	// WBWA D-cached.
 	sdramBase   = 0xC0000000
 	sdramRegion = uint8(0)
-	sdramSize   = uint8(22)    // 8MB
+	sdramSize   = uint8(22)    // 8 MiB
 	sdramAp     = uint8(0b011) // FullAccess
-	sdramTex    = uint8(0b001) // Normal memory, non-cacheable
+	sdramTex    = uint8(0b001) // Normal memory (C=1,B=1 => WBWA; C=0,B=0 => Non-Cacheable)
 
+	// Region 1: 16 MiB QSPI Flash at 0x90000000 — Normal, Non-Cacheable.
 	qspiBase   = 0x90000000
 	qspiRegion = uint8(1)
 	qspiSize   = uint8(23)    // 16 MiB: log2(16MiB)-1
 	qspiAp     = uint8(0b011) // full access while debugging
 	qspiTex    = uint8(0b001) // Normal memory, non-cacheable
+
+	// Region 2: First 4 MiB of SDRAM (0xC0000000..0xC03FFFFF, internal Banks 0 & 1)
+	// for double-buffered LTDC/DMA2D framebuffers — Normal, Non-Cacheable.
+	fbBase   = 0xC0000000
+	fbRegion = uint8(2)
+	fbSize   = uint8(21) // 4 MiB
+
+	// Region 4: 512 KiB AXI SRAM at 0x24000000 — Normal, Non-Cacheable.
+	// Holds SDIO DMA pools, Wi-Fi staging buffers, and DMA2D terminalLayerRAM.
+	axiSramBase   = 0x24000000
+	axiSramRegion = uint8(4)
+	axiSramSize   = uint8(18) // 512 KiB
 )
 
 func configureMPUForSDRAM() {
-	// Region 0: SDRAM 8MB at 0xC0000000.
+	// Region 0: SDRAM 8 MiB at 0xC0000000 — Normal WBWA cacheable (for .heap).
 	mpu.Mpu.Rnr.SetRegion(sdramRegion)
-
-	// Base address for selected region.
 	mpu.Mpu.Rbar.SetAddr(sdramBase >> 5)
-
-	// Region attributes.
-	mpu.Mpu.Rasr.SetXn(false) // allow execution
+	mpu.Mpu.Rasr.SetXn(false)
 	mpu.Mpu.Rasr.SetAp(sdramAp)
 	mpu.Mpu.Rasr.SetTex(sdramTex)
-	mpu.Mpu.Rasr.SetS(false) // non-shareable
-	mpu.Mpu.Rasr.SetC(false) // non-cacheable
-	mpu.Mpu.Rasr.SetB(false) // non-bufferable
-	mpu.Mpu.Rasr.SetSrd(0)   // no subregions disabled
+	mpu.Mpu.Rasr.SetS(false)
+	mpu.Mpu.Rasr.SetC(true)
+	mpu.Mpu.Rasr.SetB(true)
+	mpu.Mpu.Rasr.SetSrd(0)
 	mpu.Mpu.Rasr.SetSize(sdramSize)
+	mpu.Mpu.Rasr.SetEnable(true)
+
+	// Region 2: Framebuffers (4 MiB @ 0xC0000000, Banks 0 & 1) — Non-Cacheable.
+	mpu.Mpu.Rnr.SetRegion(fbRegion)
+	mpu.Mpu.Rbar.SetAddr(fbBase >> 5)
+	mpu.Mpu.Rasr.SetXn(true)
+	mpu.Mpu.Rasr.SetAp(sdramAp)
+	mpu.Mpu.Rasr.SetTex(sdramTex)
+	mpu.Mpu.Rasr.SetS(false)
+	mpu.Mpu.Rasr.SetC(false)
+	mpu.Mpu.Rasr.SetB(false)
+	mpu.Mpu.Rasr.SetSrd(0)
+	mpu.Mpu.Rasr.SetSize(fbSize)
+	mpu.Mpu.Rasr.SetEnable(true)
+
+	// Region 4: AXI SRAM (512 KiB @ 0x24000000) — Non-Cacheable for DMA2D/SDIO.
+	mpu.Mpu.Rnr.SetRegion(axiSramRegion)
+	mpu.Mpu.Rbar.SetAddr(axiSramBase >> 5)
+	mpu.Mpu.Rasr.SetXn(false)
+	mpu.Mpu.Rasr.SetAp(sdramAp)
+	mpu.Mpu.Rasr.SetTex(sdramTex)
+	mpu.Mpu.Rasr.SetS(false)
+	mpu.Mpu.Rasr.SetC(false)
+	mpu.Mpu.Rasr.SetB(false)
+	mpu.Mpu.Rasr.SetSrd(0)
+	mpu.Mpu.Rasr.SetSize(axiSramSize)
 	mpu.Mpu.Rasr.SetEnable(true)
 }
 
