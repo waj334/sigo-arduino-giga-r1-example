@@ -10,6 +10,7 @@ import (
 	"mailbox"
 	"net"
 	"net/http"
+	"net/sntp"
 	"os"
 	"pool"
 	"time"
@@ -72,6 +73,7 @@ const (
 	AppStateScanNetworks
 	AppStateJoinNetwork
 	AppStateWaitForIP
+	AppStateSyncTime
 	AppStateMakeRequest
 	AppStateDone
 	AppStateFatalError
@@ -488,6 +490,17 @@ func stateInit(ctx context.Context) error {
 	configureLED()
 	setLEDColor(color.White)
 
+	// Initialize the STM32H747 hardware RTC (LSE with LSI fallback).
+	if src, err := initHardwareRTC(); err != nil {
+		fmt.Printf("RTC init warning: %v\n", err)
+	} else {
+		fmt.Printf("RTC initialized (%s)\n", src)
+		if rtcNow, ok := readHardwareRTC(); ok {
+			time.SetWallClock(rtcNow.UnixNano())
+			fmt.Printf("Seeded system clock from RTC: %s\n", rtcNow.String())
+		}
+	}
+
 	// Configure the I2C Host.
 	if err := configureI2C(); err != nil {
 		return err
@@ -676,8 +689,32 @@ func stateWaitForIP(ctx context.Context) {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
+}
 
-	fmt.Printf("\n\n\n\n")
+func stateSyncTime(ctx context.Context) error {
+	fmt.Println("Syncing wall clock via SNTP...")
+	clk := sntp.NewClock(sntp.Config{
+		OnSync: func(r sntp.Response) {
+			if err := setHardwareRTC(time.Now()); err != nil {
+				fmt.Printf("RTC sync warning: %v\n", err)
+			}
+		},
+	})
+	resp, err := clk.Sync()
+	if err != nil {
+		fmt.Printf("SNTP sync error: %v\n", err)
+		return err
+	}
+	clk.Start()
+
+	fmt.Printf("SNTP synced via %s (unix=%d, stratum=%d, rtt=%dms)\n",
+		resp.Server, resp.UnixSec, resp.Stratum, resp.RTT.Milliseconds())
+	fmt.Printf("System clock: %s (unix=%d)\n", time.Now().String(), time.Now().Unix())
+	if rtcNow, ok := readHardwareRTC(); ok {
+		fmt.Printf("Hardware RTC: %s (unix=%d)\n", rtcNow.String(), rtcNow.Unix())
+	}
+	fmt.Printf("\n")
+	return nil
 }
 
 func stateMakeRequest(ctx context.Context) error {
@@ -691,7 +728,7 @@ func stateMakeRequest(ctx context.Context) error {
 		TLSConfig: tlsCfg,
 	}
 
-	// 1. HTTPS GET to cloudflare.com/cdn-cgi/trace (verifies GTS Root R4 chain).
+	// 1. HTTPS GET to cloudflare.com/cdn-cgi/trace (verifies GTS Root R4 chain + real-time expiry).
 	fmt.Println("HTTPS GET https://cloudflare.com/cdn-cgi/trace ...")
 	resp, err := client.GetURL("https://cloudflare.com/cdn-cgi/trace")
 	if err != nil {
@@ -699,31 +736,13 @@ func stateMakeRequest(ctx context.Context) error {
 		return err
 	}
 	fmt.Printf("Status: %d %s\n", resp.StatusCode, resp.Status)
-
-	traceBuf := make([]byte, 0, 512)
-	var chunk [256]byte
-	for {
-		n, rerr := resp.Body.Read(chunk[:])
-		if n > 0 {
-			traceBuf = append(traceBuf, chunk[:n]...)
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			_ = resp.Body.Close()
-			fmt.Printf("Trace read error: %v\n", rerr)
-			return rerr
-		}
-	}
+	_, err = io.Copy(os.Stdout, &resp.Body)
 	_ = resp.Body.Close()
-	_, _ = os.Stdout.Write(traceBuf)
-
-	if unixSec, ok := parseTraceTimestamp(traceBuf); ok {
-		setWallClockFromUnix(unixSec)
-		tlsCfg.SkipTimeVerify = false
-		fmt.Printf("Synced wall clock (unix=%d); X.509 time verification enabled\n\n", unixSec)
+	if err != nil && !errors.Is(err, io.EOF) {
+		fmt.Printf("Trace copy error: %v\n", err)
+		return err
 	}
+	fmt.Printf("\n")
 
 	// 2. HTTPS GET to example.com (verifies SSL.com ECC Root CA 2022 + real-time expiry).
 	fmt.Println("HTTPS GET https://example.com ...")
@@ -845,6 +864,9 @@ func processState(ctx context.Context) {
 		next = AppStateWaitForIP
 	case AppStateWaitForIP:
 		stateWaitForIP(ctx)
+		next = AppStateSyncTime
+	case AppStateSyncTime:
+		err = stateSyncTime(ctx)
 		next = AppStateMakeRequest
 	case AppStateMakeRequest:
 		err = stateMakeRequest(ctx)

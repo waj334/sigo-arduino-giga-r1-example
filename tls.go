@@ -6,7 +6,6 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/waj334/sigo-arduino-giga-r1-example/provision"
 
@@ -45,51 +44,9 @@ func configureTLS() (*tls.Config, error) {
 	fmt.Printf("ATECC608A serial=%s: TLS entropy and P-256 offload enabled\n", provision.Hex(serial[:]))
 
 	return &tls.Config{
-		RootCAs:        roots,
-		SkipTimeVerify: true, // Enabled until wall-clock time is synced from trace response.
-		SessionCache:   tls.NewLRUClientSessionCache(4),
+		RootCAs:      roots,
+		SessionCache: tls.NewLRUClientSessionCache(4),
 	}, nil
-}
-
-// parseTraceTimestamp extracts the integer Unix seconds from a "ts=<sec>.<ms>"
-// line in Cloudflare's /cdn-cgi/trace response.
-func parseTraceTimestamp(body []byte) (int64, bool) {
-	const prefix = "ts="
-	for i := 0; i < len(body); {
-		lineStart := i
-		for i < len(body) && body[i] != '\n' {
-			i++
-		}
-		line := body[lineStart:i]
-		if i < len(body) && body[i] == '\n' {
-			i++
-		}
-		if len(line) > len(prefix) && string(line[:len(prefix)]) == prefix {
-			var sec int64
-			digits := 0
-			for j := len(prefix); j < len(line); j++ {
-				ch := line[j]
-				if ch >= '0' && ch <= '9' {
-					sec = sec*10 + int64(ch-'0')
-					digits++
-				} else {
-					break
-				}
-			}
-			if digits > 0 {
-				return sec, true
-			}
-		}
-	}
-	return 0, false
-}
-
-func setWallClockFromUnix(unixSec int64) {
-	anchorMono := time.Now()
-	tls.SetTimeSource(func() int64 {
-		elapsed := time.Since(anchorMono) / time.Second
-		return unixSec + int64(elapsed)
-	})
 }
 
 func tlsVersionName(v uint16) string {
