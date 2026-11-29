@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -75,6 +76,7 @@ const (
 	AppStateDone
 	AppStateFatalError
 	AppStateIdle
+	AppStateProvision
 )
 
 var (
@@ -224,6 +226,7 @@ func configureLED() {
 }
 
 func configureI2C() error {
+	// I2C4 is shared by the display touch controller and onboard ATECC608A.
 	fmt.Println("Configuring I2C...")
 	if err := I2C4.Configure(i2c.Config{
 		Enabled:        true,
@@ -504,6 +507,14 @@ func stateInit(ctx context.Context) error {
 		return err
 	}
 
+	detectProvisionMode()
+	if provisionMode {
+		return nil
+	}
+	return configureNetworkHardware()
+}
+
+func configureNetworkHardware() error {
 	// Configure the SDIO bus.
 	if err := configureSDIO(); err != nil {
 		return err
@@ -654,21 +665,114 @@ func stateWaitForIP(ctx context.Context) {
 }
 
 func stateMakeRequest(ctx context.Context) error {
-	resp, err := http.Get("http://httpforever.com")
+	tlsCfg, err := configureTLS()
 	if err != nil {
-		fmt.Printf("GET error: %s\n", err)
+		fmt.Printf("TLS init error: %v\n", err)
 		return err
 	}
 
-	_, err = io.Copy(os.Stdout, &resp.Body)
+	client := &http.Client{
+		TLSConfig: tlsCfg,
+	}
+
+	// 1. HTTPS GET to cloudflare.com/cdn-cgi/trace (verifies GTS Root R4 chain).
+	fmt.Println("HTTPS GET https://cloudflare.com/cdn-cgi/trace ...")
+	resp, err := client.GetURL("https://cloudflare.com/cdn-cgi/trace")
+	if err != nil {
+		fmt.Printf("HTTPS trace GET error: %v\n", err)
+		return err
+	}
+	fmt.Printf("Status: %d %s\n", resp.StatusCode, resp.Status)
+
+	traceBuf := make([]byte, 0, 512)
+	var chunk [256]byte
+	for {
+		n, rerr := resp.Body.Read(chunk[:])
+		if n > 0 {
+			traceBuf = append(traceBuf, chunk[:n]...)
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			_ = resp.Body.Close()
+			fmt.Printf("Trace read error: %v\n", rerr)
+			return rerr
+		}
+	}
 	_ = resp.Body.Close()
-	if err != nil && !errors.Is(err, io.EOF) {
-		fmt.Printf("Copy error: %s\n", err)
-		return err
+	_, _ = os.Stdout.Write(traceBuf)
+
+	if unixSec, ok := parseTraceTimestamp(traceBuf); ok {
+		setWallClockFromUnix(unixSec)
+		tlsCfg.SkipTimeVerify = false
+		fmt.Printf("Synced wall clock (unix=%d); X.509 time verification enabled\n\n", unixSec)
 	}
 
-	fmt.Printf("\n\n\n\n")
-	fmt.Println("Done!")
+	// 2. HTTPS GET to example.com (verifies SSL.com ECC Root CA 2022 + real-time expiry).
+	fmt.Println("HTTPS GET https://example.com ...")
+	resp2, err := client.GetURL("https://example.com")
+	if err != nil {
+		fmt.Printf("HTTPS example.com GET error: %v\n", err)
+		return err
+	}
+	fmt.Printf("Status: %d %s\n", resp2.StatusCode, resp2.Status)
+	_, err = io.Copy(os.Stdout, &resp2.Body)
+	_ = resp2.Body.Close()
+	if err != nil && !errors.Is(err, io.EOF) {
+		fmt.Printf("Copy error: %v\n", err)
+		return err
+	}
+	fmt.Printf("\n\n")
+
+	// 3. Direct tls.DialWithDialer + SetReadDeadline timeout recovery test.
+	fmt.Println("Direct TLS dial to cloudflare.com:443 (session resumption + deadline test)...")
+	dialer := &net.Dialer{Timeout: 15 * time.Second}
+	tc, err := tls.DialWithDialer(dialer, "tcp", "cloudflare.com:443", tlsCfg)
+	if err != nil {
+		fmt.Printf("TLS dial error: %v\n", err)
+		return err
+	}
+	defer tc.Close()
+
+	cs := tc.ConnectionState()
+	fmt.Printf("Connected: %s cipher=0x%04x sni=%s\n", tlsVersionName(cs.Version), cs.CipherSuite, cs.ServerName)
+
+	// Confirm read deadline fires cleanly without corrupting the TLS session.
+	_ = tc.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
+	var probe [64]byte
+	_, err = tc.Read(probe[:])
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		fmt.Printf("Expected read deadline exceeded, got: %v\n", err)
+		return errors.New("tls read deadline check failed")
+	}
+	fmt.Println("Read deadline exceeded as expected; recovering session...")
+
+	// Clear deadline and complete an HTTP HEAD over the same TLS session.
+	_ = tc.SetReadDeadline(time.Time{})
+	_ = tc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	_, err = tc.Write([]byte("HEAD /cdn-cgi/trace HTTP/1.1\r\nHost: cloudflare.com\r\nConnection: close\r\n\r\n"))
+	if err != nil {
+		fmt.Printf("TLS write error: %v\n", err)
+		return err
+	}
+	_ = tc.SetReadDeadline(time.Now().Add(10 * time.Second))
+	n, err := tc.Read(probe[:])
+	if err != nil && !errors.Is(err, io.EOF) {
+		fmt.Printf("TLS post-timeout read error: %v\n", err)
+		return err
+	}
+	// Print first status line.
+	end := n
+	for i := 0; i < n; i++ {
+		if probe[i] == '\r' || probe[i] == '\n' {
+			end = i
+			break
+		}
+	}
+	fmt.Printf("Recovered TLS response: %s\n\n", string(probe[:end]))
+
+	fmt.Println("All HTTPS & TLS checks passed!")
 	return nil
 }
 
@@ -704,6 +808,12 @@ func processState(ctx context.Context) {
 		// Do nothing.
 	case AppStateInit:
 		err = stateInit(ctx)
+		next = AppStateStartPoll
+		if provisionMode {
+			next = AppStateProvision
+		}
+	case AppStateProvision:
+		err = stateProvision(ctx)
 		next = AppStateStartPoll
 	case AppStateStartPoll:
 		stateStartPoll(ctx)

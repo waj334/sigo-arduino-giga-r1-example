@@ -1,1 +1,4 @@
 Pillow>=10.0.0
+pyserial>=3.5
+# CA generation/issuance and independent public-key PEM validation.
+cryptography>=43.0

@@ -46,14 +46,18 @@ var terminalFont = graphics.Font{
 //
 // Write and Draw may be called from different goroutines.
 type Terminal struct {
-	mu     sync.Mutex
-	cells  []byte // rows*cols, row-major
-	cols   int
-	rows   int
-	col    int
-	row    int
-	wrap   bool // cursor is past the last column; wrap before the next glyph
-	escape byte // ANSI escape parser state
+	mu           sync.Mutex
+	cells        []byte // rows*cols, row-major
+	cols         int
+	rows         int
+	history      []byte
+	historyStart int
+	historyCount int
+	scrollLines  int
+	col          int
+	row          int
+	wrap         bool // cursor is past the last column; wrap before the next glyph
+	escape       byte // ANSI escape parser state
 
 	layer    *graphics.AlphaLayer
 	dirty    []bool // row changed since it was last rasterized
@@ -73,6 +77,7 @@ func newTerminal(cols, rows int) *Terminal {
 		cells:    make([]byte, cols*rows),
 		cols:     cols,
 		rows:     rows,
+		history:  make([]byte, 256*cols),
 		dirty:    make([]bool, rows),
 		drawnLen: make([]int, rows),
 	}
@@ -121,6 +126,17 @@ func (t *Terminal) newline() {
 	if t.row < t.rows-1 {
 		t.row++
 		return
+	}
+	// Retain scrolled-off rows so provisioning reports can be reviewed.
+	index := (t.historyStart + t.historyCount) % 256
+	if t.historyCount == 256 {
+		t.historyStart = (t.historyStart + 1) % 256
+	} else {
+		t.historyCount++
+	}
+	copy(t.history[index*t.cols:(index+1)*t.cols], t.line(0))
+	if t.scrollLines > 0 && t.scrollLines < t.historyCount {
+		t.scrollLines++
 	}
 	copy(t.cells, t.cells[t.cols:])
 	t.clearRow(t.rows - 1)
@@ -201,6 +217,30 @@ func (t *Terminal) WriteString(s string) (int, error) {
 	return t.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
 }
 
+// Scroll moves the viewport toward older rows for positive lines, newer for
+// negative lines. Output continues to be retained while reviewing history.
+func (t *Terminal) Scroll(lines int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.scrollLines += lines
+	if t.scrollLines < 0 {
+		t.scrollLines = 0
+	}
+	if t.scrollLines > t.historyCount {
+		t.scrollLines = t.historyCount
+	}
+	t.markAllDirty()
+}
+
+func (t *Terminal) visibleLine(row int) []byte {
+	index := t.historyCount - t.scrollLines + row
+	if index < t.historyCount {
+		i := (t.historyStart + index) % 256
+		return t.history[i*t.cols : (i+1)*t.cols]
+	}
+	return t.line(index - t.historyCount)
+}
+
 // Draw renders the terminal's text onto dst with its top-left corner at the
 // logical position (x, y). Rows changed since the previous call are
 // rasterized into the cached layer first, then each non-empty row is blended
@@ -226,7 +266,7 @@ func (t *Terminal) Draw(dst graphics.Canvas, x, y int) error {
 	}
 
 	for r := 0; r < t.rows; r++ {
-		line := t.line(r)
+		line := t.visibleLine(r)
 		n := len(line)
 		for n > 0 && line[n-1] == ' ' {
 			n--

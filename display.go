@@ -269,55 +269,62 @@ func renderFrame() hal.Error {
 	back := framebufferSurface(backBuffer)
 	canvas := displayCanvas(backBuffer)
 
-	bg := currentBackgroundColor()
-	w, h := canvas.Width(), canvas.Height()
-
-	// The terminal sits along the bottom on a translucent panel. Over a
-	// solid background that panel is itself a solid color, so it is filled
-	// directly along with the background instead of blended afterwards,
-	// which would cost a read and a write of every panel pixel. Only where
-	// the logo passes under the panel does it need a real blend.
-	termW, termH := Console.Size()
-	term := coredisplay.Rect{X: 0, Y: h - termH, W: termW, H: termH}
-	panel := graphics.BlendColor(terminalPanelColor, bg)
-
-	logoDrawX, logoDrawY := updateLogoPosition(canvas)
-	logo := coredisplay.Rect{X: logoDrawX, Y: logoDrawY, W: assets.Logo.Width(), H: assets.Logo.Height()}
-	overlap, logoUnderPanel := graphics.Intersect(logo, term)
-
-	fills := [...]struct {
-		r     coredisplay.Rect
-		color uint32
-	}{
-		{coredisplay.Rect{X: 0, Y: 0, W: w, H: term.Y}, bg},                                      // above the terminal
-		{coredisplay.Rect{X: term.X + term.W, Y: term.Y, W: w - term.X - term.W, H: term.H}, bg}, // right of it
-		{term, panel},
-	}
-	for _, f := range fills {
-		if err := graphics.FillRect(canvas, f.r.X, f.r.Y, f.r.W, f.r.H, f.color); err != nil {
+	if provisionMode {
+		if err := renderProvision(canvas); err != nil {
 			return hal.ErrInvalidState
 		}
-	}
-	if logoUnderPanel {
-		// Restore the plain background under the logo so the panel can be
-		// blended over logo and background together.
-		if err := graphics.FillRect(canvas, overlap.X, overlap.Y, overlap.W, overlap.H, bg); err != nil {
+	} else {
+		bg := currentBackgroundColor()
+		w, h := canvas.Width(), canvas.Height()
+
+		// The terminal sits along the bottom on a translucent panel. Over a
+		// solid background that panel is itself a solid color, so it is filled
+		// directly along with the background instead of blended afterwards,
+		// which would cost a read and a write of every panel pixel. Only where
+		// the logo passes under the panel does it need a real blend.
+		termW, termH := Console.Size()
+		term := coredisplay.Rect{X: 0, Y: h - termH, W: termW, H: termH}
+		panel := graphics.BlendColor(terminalPanelColor, bg)
+
+		logoDrawX, logoDrawY := updateLogoPosition(canvas)
+		logo := coredisplay.Rect{X: logoDrawX, Y: logoDrawY, W: assets.Logo.Width(), H: assets.Logo.Height()}
+		overlap, logoUnderPanel := graphics.Intersect(logo, term)
+
+		fills := [...]struct {
+			r     coredisplay.Rect
+			color uint32
+		}{
+			{coredisplay.Rect{X: 0, Y: 0, W: w, H: term.Y}, bg},                                      // above the terminal
+			{coredisplay.Rect{X: term.X + term.W, Y: term.Y, W: w - term.X - term.W, H: term.H}, bg}, // right of it
+			{term, panel},
+		}
+		for _, f := range fills {
+			if err := graphics.FillRect(canvas, f.r.X, f.r.Y, f.r.W, f.r.H, f.color); err != nil {
+				return hal.ErrInvalidState
+			}
+		}
+		if logoUnderPanel {
+			// Restore the plain background under the logo so the panel can be
+			// blended over logo and background together.
+			if err := graphics.FillRect(canvas, overlap.X, overlap.Y, overlap.W, overlap.H, bg); err != nil {
+				return hal.ErrInvalidState
+			}
+		}
+
+		if err := graphics.DrawImage(canvas, &assets.Logo, logo.X, logo.Y); err != nil {
 			return hal.ErrInvalidState
 		}
-	}
+		if logoUnderPanel {
+			if err := graphics.FillRectAlpha(canvas, overlap.X, overlap.Y, overlap.W, overlap.H, terminalPanelColor); err != nil {
+				return hal.ErrInvalidState
+			}
+		}
 
-	if err := graphics.DrawImage(canvas, &assets.Logo, logo.X, logo.Y); err != nil {
-		return hal.ErrInvalidState
-	}
-	if logoUnderPanel {
-		if err := graphics.FillRectAlpha(canvas, overlap.X, overlap.Y, overlap.W, overlap.H, terminalPanelColor); err != nil {
+		// The terminal text goes on top of everything else.
+		if err := Console.Draw(canvas, term.X, term.Y); err != nil {
 			return hal.ErrInvalidState
 		}
-	}
 
-	// The terminal text goes on top of everything else.
-	if err := Console.Draw(canvas, term.X, term.Y); err != nil {
-		return hal.ErrInvalidState
 	}
 
 	// This must occur after the final drawing operation, not merely after

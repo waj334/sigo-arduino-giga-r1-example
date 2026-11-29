@@ -1,3 +1,9 @@
 /.idea/
 /bin/
 /ssid.go
+/atecc-capture/
+__pycache__/
+/certs/private/
+/assets/root-ca.pem
+/assets/root-ca-info.txt
+/assets/roots.pem
