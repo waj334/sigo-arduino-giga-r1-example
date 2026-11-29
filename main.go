@@ -22,6 +22,7 @@ import (
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/i2c"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/pin"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/qspi"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/rtc"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/sdio"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/timer"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/uart"
@@ -491,11 +492,11 @@ func stateInit(ctx context.Context) error {
 	setLEDColor(color.White)
 
 	// Initialize the STM32H747 hardware RTC (LSE with LSI fallback).
-	if src, err := initHardwareRTC(); err != nil {
+	if err := rtc.RTC.Configure(rtc.Config{}); err != nil {
 		fmt.Printf("RTC init warning: %v\n", err)
 	} else {
-		fmt.Printf("RTC initialized (%s)\n", src)
-		if rtcNow, ok := readHardwareRTC(); ok {
+		fmt.Printf("RTC initialized (%s)\n", rtc.RTC.ClockSource().String())
+		if rtcNow, err := rtc.RTC.Now(); err == nil {
 			time.SetWallClock(rtcNow.UnixNano())
 			fmt.Printf("Seeded system clock from RTC: %s\n", rtcNow.String())
 		}
@@ -695,7 +696,7 @@ func stateSyncTime(ctx context.Context) error {
 	fmt.Println("Syncing wall clock via SNTP...")
 	clk := sntp.NewClock(sntp.Config{
 		OnSync: func(r sntp.Response) {
-			if err := setHardwareRTC(time.Now()); err != nil {
+			if err := rtc.RTC.Set(time.Now()); err != nil {
 				fmt.Printf("RTC sync warning: %v\n", err)
 			}
 		},
@@ -710,7 +711,7 @@ func stateSyncTime(ctx context.Context) error {
 	fmt.Printf("SNTP synced via %s (unix=%d, stratum=%d, rtt=%dms)\n",
 		resp.Server, resp.UnixSec, resp.Stratum, resp.RTT.Milliseconds())
 	fmt.Printf("System clock: %s (unix=%d)\n", time.Now().String(), time.Now().Unix())
-	if rtcNow, ok := readHardwareRTC(); ok {
+	if rtcNow, err := rtc.RTC.Now(); err == nil {
 		fmt.Printf("Hardware RTC: %s (unix=%d)\n", rtcNow.String(), rtcNow.Unix())
 	}
 	fmt.Printf("\n")
