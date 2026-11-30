@@ -1,0 +1,27 @@
+cpu: stm32h747xi
+float: hardfp
+debug: true
+opt: "0"
+stackSize: 32768
+tags:
+  - enable_tls
+output: ./bin/firmware.elf
+
+flash:
+  programmer: jlink
+  interface: swd
+  speed: 4000
+  loaders:
+    - path: cmsis-loader/at25sf128a_giga_r1.FLM
+      alwaysPresent: true
+  jlink:
+    device: STM32H747XI_M7
+    script: qspi.jlinkscript
+  probeRs:
+    chip: STM32H747XI
+    chipDescription: target/arduino_giga_r1.yaml
+  dfu:
+    vidPid: "2341:0366"
+    altSettings:
+      0x08000000: 0
+      0x90000000: 1

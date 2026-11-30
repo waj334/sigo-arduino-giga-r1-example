@@ -33,8 +33,7 @@ debug-sigoc: certificates assets/roots.pem
 	dlv --listen=:2346 --headless=true --api-version=2 --accept-multiclient exec "$$(command -v $(SIGOC))" -- build --work --dump-ir --cpu stm32h747xi --tags=$(TAGS) -g -O0 --float hardfp --stack-size=$(stack_size) -o$(FIRMWARE) .
 
 flash:
-	printf 'r\nh\nloadfile %s\nr\ng\nq\n' "$(FIRMWARE)" | \
-		$(JLINK) -device $(JLINK_DEVICE) -if SWD -speed $(JLINK_SPEED) -autoconnect 1 -ExitOnError 1 -NoGui 1
+	$(SIGOC) flash $(FIRMWARE)
 
 flash-provision:
 	$(MAKE) all TAGS=enable_tls,atecc_provision FIRMWARE="$(PROVISION_FIRMWARE)"
