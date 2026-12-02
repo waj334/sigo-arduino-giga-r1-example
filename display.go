@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync"
 	"time"
 	"unsafe"
 
@@ -13,6 +14,7 @@ import (
 	"pkg.si-go.dev/chip/core/hal"
 	gigadisplay "pkg.si-go.dev/drivers/arduino/giga/display"
 	coredisplay "pkg.si-go.dev/drivers/core/display"
+	"pkg.si-go.dev/drivers/core/primitives/color"
 )
 
 const (
@@ -41,8 +43,12 @@ var (
 )
 
 // backgroundFadeDuration is how long a transition between two randomly
-// chosen background colors takes.
+// chosen background colors takes before MQTT takes over background control.
 const backgroundFadeDuration = 2 * time.Second
+
+// mqttBackgroundFadeDuration is the default transition duration when blending
+// toward a newly received MQTT color command on both the screen and RGB LED.
+const mqttBackgroundFadeDuration = 250 * time.Millisecond
 
 // minColorDistance is the minimum Manhattan distance (sum of per-channel
 // differences, max 765) a freshly picked color must have from the color it
@@ -55,10 +61,13 @@ const minColorDistance = 180
 const maxColorAttempts = 32
 
 var (
-	fadeFromColor uint32
-	fadeToColor   uint32
-	fadeStartTime time.Time
-	fadeStarted   bool
+	bgMu               sync.Mutex
+	fadeFromColor      uint32
+	fadeToColor        uint32
+	fadeStartTime      time.Time
+	activeFadeDuration time.Duration = mqttBackgroundFadeDuration
+	fadeStarted        bool
+	bgMQTTControlled   bool
 )
 
 // randomColor returns a random opaque RGB888 color (0x00RRGGBB).
@@ -116,12 +125,66 @@ func lerpColor(a, b uint32, t float32) uint32 {
 	return uint32(r)<<16 | uint32(g)<<8 | uint32(bl)
 }
 
+// setBackgroundColor switches the display background and RGB LED from
+// autonomous random fades to tracking colors received over MQTT using the
+// default smooth cross-fade duration.
+func setBackgroundColor(c color.Color) {
+	setBackgroundColorTransition(c, mqttBackgroundFadeDuration)
+}
+
+// setBackgroundColorTransition transitions the display background and RGB LED
+// toward c over duration (0 snaps immediately).
+func setBackgroundColorTransition(c color.Color, duration time.Duration) {
+	target := c.RGB()
+	now := time.Now()
+	bgMu.Lock()
+	if duration <= 0 || !fadeStarted {
+		fadeFromColor = target
+		fadeStarted = true
+	} else {
+		fadeFromColor = currentBackgroundColorLocked(now)
+	}
+	fadeToColor = target
+	fadeStartTime = now
+	activeFadeDuration = duration
+	bgMQTTControlled = true
+	bgMu.Unlock()
+
+	if duration <= 0 {
+		applyLEDPackedRGB(target)
+	}
+}
+
 // currentBackgroundColor advances the background fade state based on elapsed
-// time and returns the color that should be drawn for this frame. Every
-// backgroundFadeDuration, it settles on the previously chosen target color
-// and picks a new random target to fade toward.
+// time and returns the color that should be drawn for this frame. Before MQTT
+// commands arrive, it cycles through random colors; once setBackgroundColor is
+// called, it transitions to and holds the latest commanded color.
 func currentBackgroundColor() uint32 {
 	now := time.Now()
+	bgMu.Lock()
+	c := currentBackgroundColorLocked(now)
+	bgMu.Unlock()
+	return c
+}
+
+func currentBackgroundColorLocked(now time.Time) uint32 {
+	if bgMQTTControlled {
+		if activeFadeDuration <= 0 {
+			fadeFromColor = fadeToColor
+			return fadeToColor
+		}
+		elapsed := now.Sub(fadeStartTime)
+		if elapsed >= activeFadeDuration {
+			fadeFromColor = fadeToColor
+			return fadeToColor
+		}
+		if elapsed <= 0 {
+			return fadeFromColor
+		}
+		t := float32(elapsed) / float32(activeFadeDuration)
+		return lerpColor(fadeFromColor, fadeToColor, t)
+	}
+
 	if !fadeStarted {
 		fadeFromColor = randomColor()
 		fadeToColor = nextDistinctColor(fadeFromColor)
@@ -293,6 +356,7 @@ func renderFrame() hal.Error {
 		}
 	} else {
 		bg := currentBackgroundColor()
+		applyLEDPackedRGB(bg)
 		w, h := canvas.Width(), canvas.Height()
 
 		// The terminal sits along the bottom on a translucent panel. Over a

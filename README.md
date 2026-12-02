@@ -200,12 +200,64 @@ generated its persistent key; development tests keep the real chip unlocked.
 
 For signed JWTs, the ATECC private key signs and the issued device certificate
 can accompany the signature as a JWS `x5c` chain (leaf first). The receiver
-must explicitly trust your CA and authorize that device identity. The root
-certificate alone does not enable OAuth token issuance, and this change does
-not add an OAuth provider or JWT request flow.
+must explicitly trust your CA and authorize that device identity.
 
 Certificate checks run entirely on this machine:
 
 ```sh
 python3 -m unittest discover -s tools -p 'test_certificates.py'
+```
+
+## MQTT LED control with ATECC608A JWT authentication
+
+After SNTP time sync and the HTTPS/TLS checks pass, the firmware enters
+`AppStateMQTT` ([mqtt.go](mqtt.go)):
+
+1. Signs an ES256 JWT (`iss`, `sub`, `aud`, `iat`, `exp`) on the ATECC608A
+   (slot 0 by default) using `pkg.si-go.dev/drivers/microchip/cryptoauth/jwt`
+   (ported from `cryptoauthlib`'s `atca_jwt`).
+2. Connects to the custom [wind-c/comqtt](https://github.com/wind-c/comqtt)
+   MQTT 5.0 broker configured in [mqtt_config.go](mqtt_config.go) using the
+   signed JWT.
+3. Subscribes to `led/color` and `devices/<serial>/pwm`, decodes JSON commands
+   with SiGo's zero-allocation `encoding/json` (`json.Warmup`, `json.UnmarshalPtr`),
+   writes every received message (`MQTT [led/color]: #RRGGBB`) to the on-screen
+   terminal and UART1, and smoothly cross-fades both the onboard RGB LED (via
+   gamma-corrected `TIM5` software PWM in [led.go](led.go) and [pwm.go](pwm.go))
+   and the display background ([display.go](display.go)).
+4. Publishes retained JSON birth/Last-Will status on `devices/<serial>/status`
+   and periodic JSON device telemetry every 5s on `devices/<serial>/telemetry`
+   using `json.MarshalAppend` into static `.bss` buffers.
+
+Start the custom CoMQTT broker on this machine (it automatically discovers
+captured device public keys and CA-issued certificates under `atecc-capture/`
+and publishes a random vivid `#RRGGBB` color to `led/color` every second):
+
+```sh
+make broker
+# Or directly:
+go run -C cmd/broker . -addr :1883 -topic led/color -interval 1s
+```
+
+### PWM Pin Control & LED Brightness / Transitions
+
+[pwm.go](pwm.go) exposes `DrivePWM(pin, PinPWMConfig)` built on `pkg.si-go.dev/chip/core/hal/pwm`
+and `pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/pwm`:
+
+- **Hardware Timer PWM (`D2`–`D13` and STM32H747 `TIM1`–`TIM5`, `TIM8`, `TIM12`–`TIM17`):**
+  Zero-CPU buffered PWM (`ARPE` + `OCxPE`) supporting edge-aligned and center-aligned
+  motor modes, 50 Hz servo pulse widths (`SetPulseWidth`), complementary half-bridge
+  outputs (`ComplementaryPin`), and hardware dead-time insertion (`DeadTime`).
+- **Software PWM Fallback (`TIM5` `core/hal/pwm.SoftwareGroup`):**
+  Drives GPIO-only pins without hardware timer alternate functions (including the
+  onboard common-anode RGB LED `LEDR`/`PI12`, `LEDG`/`PJ13`, `LEDB`/`PE3`) using
+  coalesced edge interrupts and zero interrupts when static (`0%` or `100%`).
+
+Supported JSON payloads on `led/color` or `devices/<serial>/pwm`:
+
+```json
+{"color": "#FF6000", "brightness": 128, "transition_ms": 400}
+{"brightness": 64}
+{"pin": "D9", "duty": 750, "max": 1000, "freq": 25000}
+{"pin": "D3", "pulse_us": 1500, "freq": 50}
 ```

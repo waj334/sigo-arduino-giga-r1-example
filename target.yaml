@@ -1,7 +1,7 @@
 cpu: stm32h747xi
 float: hardfp
 debug: true
-opt: "0"
+opt: "z"
 stackSize: 32768
 tags:
   - enable_tls

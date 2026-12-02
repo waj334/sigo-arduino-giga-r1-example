@@ -76,6 +76,7 @@ const (
 	AppStateWaitForIP
 	AppStateSyncTime
 	AppStateMakeRequest
+	AppStateMQTT
 	AppStateDone
 	AppStateFatalError
 	AppStateIdle
@@ -220,12 +221,6 @@ func processTouch() {
 			ArmRedraw = false
 		}
 	}
-}
-
-func configureLED() {
-	LEDR.SetMode(pin.Output)
-	LEDB.SetMode(pin.Output)
-	LEDG.SetMode(pin.Output)
 }
 
 func configureI2C() error {
@@ -871,6 +866,9 @@ func processState(ctx context.Context) {
 		next = AppStateMakeRequest
 	case AppStateMakeRequest:
 		err = stateMakeRequest(ctx)
+		next = AppStateMQTT
+	case AppStateMQTT:
+		err = stateRunMQTT(ctx)
 		next = AppStateDone
 	case AppStateDone:
 		stateDone(ctx) // never returns
@@ -891,13 +889,4 @@ func processState(ctx context.Context) {
 	}
 
 	currentAppState = next
-}
-
-func setLEDColor(c color.Color) {
-	// The status LED is common-anode (active-low): driving a channel pin LOW
-	// lights it, which is why errorState/goodState use Low() to turn a channel
-	// on. Set() drives HIGH on true, so each channel must be inverted here.
-	LEDR.Set(c.R == 0)
-	LEDG.Set(c.G == 0)
-	LEDB.Set(c.B == 0)
 }
