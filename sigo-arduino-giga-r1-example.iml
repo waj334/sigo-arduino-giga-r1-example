@@ -15,6 +15,7 @@
           <option value="thumb2" />
           <option value="stm32h7x7" />
           <option value="stm32h747xi" />
+          <option value="enable_tls" />
         </array>
       </option>
     </buildTags>

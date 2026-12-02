@@ -1,6 +1,8 @@
 /.idea/
 /bin/
 /ssid.go
+go.work
+go.work.sum
 /atecc-capture/
 __pycache__/
 /certs/private/
