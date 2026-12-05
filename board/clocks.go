@@ -1,13 +1,19 @@
-package main
+// Package board holds the Arduino GIGA R1 clock configuration, shared by
+// the Cortex-M7 and Cortex-M4 images.
+//
+// ConfigureClocks programs the clock tree and is called by the Cortex-M7 only,
+// from preinit. PublishFrequencies records the resulting frequencies in the
+// HAL; each image has its own copy of those variables, so both call it.
+package board
 
 import (
 	cortexm "pkg.si-go.dev/chip/arm/cortexm"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal"
 
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/reg/flash"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/reg/pwr"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/reg/rcc"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/reg/syscfg"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/flash"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/pwr"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/rcc"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/syscfg"
 )
 
 const (
@@ -94,7 +100,9 @@ const (
 //
 // This function is called from preinit, so avoid heap allocation and avoid
 // depending on package globals that require .data/.bss initialization.
-func configureClocks() {
+// ConfigureClocks programs the clock tree. Cortex-M7 only: call it from
+// preinit, before releasing the Cortex-M4.
+func ConfigureClocks() {
 	state := cortexm.DisableInterrupts()
 
 	configurePower()
@@ -331,7 +339,10 @@ func enablePeripheralClocks() {
 	_ = rcc.Rcc.Ahb2enr.GetRngen()
 }
 
-func setBoardFrequencies() {
+// PublishFrequencies records the clock frequencies ConfigureClocks
+// programs in the HAL's frequency variables, which peripheral drivers read
+// (for example the SDIO bus divider), and sets SysTick for the calling core.
+func PublishFrequencies() {
 	hal.D1cpre = hal.Div1
 	hal.Hpre = hal.Div2
 	hal.D1ppre = hal.Div2
@@ -397,5 +408,14 @@ func setBoardFrequencies() {
 	hal.DsiHostLaneByteFrequencyHz = dsiHostLaneByteHz
 	hal.DsiHostTxEscapeFrequencyHz = dsiHostTxEscapeHz
 
-	cortexm.UpdateSysTickFrequency(uint32(hal.Cpu1FrequencyHz))
+	// CPU1 clock on the Cortex-M7, HCLK on the Cortex-M4.
+	cortexm.UpdateSysTickFrequency(uint32(hal.CoreFrequencyHz()))
 }
+
+// Clocks the display driver needs.
+const (
+	// PLL3RHz is PLL3's R output, the LTDC pixel clock.
+	PLL3RHz = pll3RHz
+	// DSILaneByteHz is the DSI host's lane byte clock.
+	DSILaneByteHz = dsiHostLaneByteHz
+)

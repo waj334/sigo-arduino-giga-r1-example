@@ -2,16 +2,19 @@ package main
 
 import (
 	"pkg.si-go.dev/chip/arm/cortexm"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/reg/rcc"
 	"pkg.si-go.dev/chip/arm/cortexm/reg/cmo"
 	"pkg.si-go.dev/chip/arm/cortexm/reg/mpu"
 	"pkg.si-go.dev/chip/arm/cortexm/reg/scb"
+
+	"github.com/waj334/sigo-arduino-giga-r1-example/board"
 )
 
 //sigo:export preinit _preinit
 func preinit() {
-	// Disable the CM4.
-	rcc.Rcc.Gcr.SetBootc2(false)
+	// The Cortex-M4 stays held until stm32h7x7.BootCM4 sets RCC_GCR.BOOT_C2,
+	// which a system reset clears (see configureNetworkHardware). With option
+	// byte BCM4=1 the Cortex-M4 starts at reset, and the sigo Cortex-M4
+	// runtime then waits for BOOT_C2 before running.
 
 	// ----- Configure the MPU.
 	mpu.Mpu.Ctrl.SetEnable(false)
@@ -20,6 +23,7 @@ func preinit() {
 
 	configureMPUForSDRAM()
 	configureMPUForQSPI()
+	configureMPUForSharedSRAM4()
 
 	mpu.Mpu.Ctrl.SetPrivdefena(true)
 	mpu.Mpu.Ctrl.SetEnable(true)
@@ -27,7 +31,7 @@ func preinit() {
 	cortexm.ISB()
 	// ---------------------------
 
-	configureClocks()
+	board.ConfigureClocks()
 	initSDRAM()
 	enableCaches()
 }
@@ -63,5 +67,5 @@ func enableCaches() {
 
 //sigo:export postinit _postinit
 func postinit() {
-	setBoardFrequencies()
+	board.PublishFrequencies()
 }

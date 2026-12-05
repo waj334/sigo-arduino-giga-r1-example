@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/pin"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
 	corepwm "pkg.si-go.dev/chip/core/hal/pwm"
 	"pkg.si-go.dev/drivers/core/primitives/color"
 )

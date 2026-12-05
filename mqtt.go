@@ -156,7 +156,7 @@ func onMQTTMessage(msg *mqtt.Message) {
 
 func buildDeviceTelemetry(serialHex string, seq uint32) ([]byte, error) {
 	var rssi int32
-	if v, err := WifiHost.RSSI(); err == nil {
+	if v, err := WifiHost.RSSI(context.Background()); err == nil {
 		rssi = v
 	}
 	telem := mqttTelemetryMessage{

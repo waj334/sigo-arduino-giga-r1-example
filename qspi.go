@@ -3,7 +3,7 @@ package main
 import (
 	"time"
 
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/qspi"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/qspi"
 )
 
 func enableQuadMode() error {

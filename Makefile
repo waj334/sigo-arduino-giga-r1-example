@@ -11,7 +11,11 @@ DEVICE_CERT ?= atecc-capture/$(DEVICE_SERIAL)/slot-$(DEVICE_SLOT)-cert.pem
 stack_size ?= 32768
 OPT ?= z
 TAGS ?= enable_tls
+# FIRMWARE is the combined image (both cores) that gets flashed; the per-core
+# images stay next to it for debugging.
 FIRMWARE ?= ./bin/firmware.elf
+CM7_FIRMWARE ?= ./bin/cm7.elf
+CM4_FIRMWARE ?= ./bin/cm4.elf
 PROVISION_FIRMWARE ?= ./bin/firmware-provision.elf
 LOCK_FIRMWARE ?= ./bin/firmware-lock.elf
 OPTS ?=
@@ -24,22 +28,36 @@ GO ?= go
 HOST_GOROOT ?= /snap/go/current
 BROKER_ARGS ?=
 
-.PHONY: all all-dump debug-passes debug-sigoc flash flash-lock clean dump-regions certificates device-certificate roots roots.pem broker
+.PHONY: all cm7 cm4 combine all-dump debug-passes debug-sigoc flash flash-lock clean dump-regions certificates device-certificate roots roots.pem broker
 
-all: certificates assets/roots.pem
-	$(SIGOC) build --dump-ir --work --cpu=stm32h747xi --tags=$(TAGS) -g -O$(OPT) --float=hardfp --stack-size=$(stack_size) -o$(FIRMWARE) .
+# Two images (see target.yaml): the application on the Cortex-M7 and the Wi-Fi
+# driver on the Cortex-M4. --core picks the core's package and CPU from
+# target.yaml; flags given here override its other settings. `combine` merges
+# them into $(FIRMWARE) and fails if they overlap.
+all: combine
+
+combine: cm7 cm4
+	$(SIGOC) combine -o $(FIRMWARE) cm7=$(CM7_FIRMWARE) cm4=$(CM4_FIRMWARE)
+
+cm7: certificates assets/roots.pem
+	$(SIGOC) build --core=cm7 --dump-ir --work --tags=$(TAGS) -g -O$(OPT) --float=hardfp --stack-size=$(stack_size) -o$(CM7_FIRMWARE)
+
+cm4:
+	$(SIGOC) build --core=cm4 -g -O$(OPT) --float=hardfp -o$(CM4_FIRMWARE)
 
 all-dump: certificates assets/roots.pem
-	$(SIGOC) build --dump-ir --cpu stm32h747xi --tags=$(TAGS) -g -O$(OPT) --float hardfp --stack-size=$(stack_size) -o$(FIRMWARE) .
+	$(SIGOC) build --core=cm7 --dump-ir --tags=$(TAGS) -g -O$(OPT) --float hardfp --stack-size=$(stack_size) -o$(CM7_FIRMWARE)
 
 debug-passes: certificates assets/roots.pem
-	$(SIGOC) build --debug-lowering --dump-ir --cpu stm32h747xi --tags=$(TAGS) -g -O$(OPT) --float hardfp --stack-size=$(stack_size) -o$(FIRMWARE) . > out.txt 2>&1
+	$(SIGOC) build --core=cm7 --debug-lowering --dump-ir --tags=$(TAGS) -g -O$(OPT) --float hardfp --stack-size=$(stack_size) -o$(CM7_FIRMWARE) > out.txt 2>&1
 
 debug-sigoc: certificates assets/roots.pem
-	dlv --listen=:2346 --headless=true --api-version=2 --accept-multiclient exec "$$(command -v $(SIGOC))" -- build --work --dump-ir --cpu stm32h747xi --tags=$(TAGS) -g -O$(OPT) --float hardfp --stack-size=$(stack_size) -o$(FIRMWARE) .
+	dlv --listen=:2346 --headless=true --api-version=2 --accept-multiclient exec "$$(command -v $(SIGOC))" -- build --core=cm7 --work --dump-ir --tags=$(TAGS) -g -O$(OPT) --float hardfp --stack-size=$(stack_size) -o$(CM7_FIRMWARE)
 
+# Programs both cores from the combined image in one pass. The Cortex-M4
+# waits for BOOT_C2, which the CM7 sets, so the order does not matter.
 flash:
-	$(SIGOC) flash $(OPTS)
+	$(SIGOC) flash $(OPTS) $(FIRMWARE)
 
 flash-provision:
 	$(MAKE) all TAGS=enable_tls,atecc_provision FIRMWARE="$(PROVISION_FIRMWARE)"
@@ -55,7 +73,7 @@ clean:
 	rm -rf ./bin
 
 dump-regions:
-	readelf -S $(FIRMWARE)
+	readelf -S $(CM7_FIRMWARE)
 
 # Preserve a supplied public CA; create a local CA only when the asset is absent.
 # The identity CA is distinct from assets/roots.pem (public HTTPS trust).

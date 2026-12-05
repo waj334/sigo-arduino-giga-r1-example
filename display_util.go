@@ -3,7 +3,7 @@ package main
 import (
 	"unsafe"
 
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/dma2d"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/dma2d"
 	"pkg.si-go.dev/chip/core/hal"
 	coredisplay "pkg.si-go.dev/drivers/core/display"
 	// coredisplay is your existing surface package — keep your current import.

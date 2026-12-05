@@ -1,3 +1,5 @@
+*.elf
+*.bin
 /.idea/
 /bin/
 /ssid.go

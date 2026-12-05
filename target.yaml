@@ -1,10 +1,13 @@
-cpu: stm32h747xi
+# Two images: the Cortex-M7 runs the application and the network stack, the
+# Cortex-M4 runs the CYW4343W Wi-Fi driver (cm4/, wlanipc/). Top-level
+# settings (float, opt, flash and the QSPI loader) apply to both cores.
 float: hardfp
 debug: true
 opt: "z"
-stackSize: 32768
-tags:
-  - enable_tls
+
+# Combined image: building every core (`sigoc build` without --core) also
+# merges the per-core images below into this one ELF, which programs both
+# cores at once. Debug each core with its own ELF.
 output: ./bin/firmware.elf
 
 flash:
@@ -25,3 +28,20 @@ flash:
     altSettings:
       0x08000000: 0
       0x90000000: 1
+
+cores:
+  - name: cm7
+    package: .
+    cpu: stm32h747xi-cm7
+    stackSize: 32768
+    tags:
+      - enable_tls
+    output: ./bin/cm7.elf
+  - name: cm4
+    package: ./cm4
+    cpu: stm32h747xi-cm4
+    output: ./bin/cm4.elf
+    flash:
+      # Same as the amp-ipc example: only the CM7 programming step resets.
+      # After reset the Cortex-M4 waits until the CM7 sets BOOT_C2.
+      reset: false

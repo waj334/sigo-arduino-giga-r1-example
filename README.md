@@ -34,7 +34,7 @@ Override `LOCK_FIRMWARE` to choose its output path. Flashing enables the
 on-screen Lock action; locking still requires the five-second hold and
 release on the touch display.
 
-Use `make flash` to upload `bin/firmware.elf`. Implementation/hardware tests
+Use `make flash` to upload both images (`bin/cm7.elf`, `bin/cm4.elf`). Implementation/hardware tests
 use firmware **without `atecc_lock`**. Do not upload the lock-enabled artifact
 as part of automated tests.
 
@@ -242,7 +242,7 @@ go run -C cmd/broker . -addr :1883 -topic led/color -interval 1s
 ### PWM Pin Control & LED Brightness / Transitions
 
 [pwm.go](pwm.go) exposes `DrivePWM(pin, PinPWMConfig)` built on `pkg.si-go.dev/chip/core/hal/pwm`
-and `pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/pwm`:
+and `pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pwm`:
 
 - **Hardware Timer PWM (`D2`–`D13` and STM32H747 `TIM1`–`TIM5`, `TIM8`, `TIM12`–`TIM17`):**
   Zero-CPU buffered PWM (`ARPE` + `OCxPE`) supporting edge-aligned and center-aligned

@@ -8,9 +8,9 @@ import (
 	"time"
 
 	stm32h7x7 "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/pin"
-	h7pwm "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/pwm"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/timer"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
+	h7pwm "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pwm"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/timer"
 	"pkg.si-go.dev/chip/core/hal"
 	corepwm "pkg.si-go.dev/chip/core/hal/pwm"
 )

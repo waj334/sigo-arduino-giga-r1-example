@@ -6,11 +6,12 @@ import (
 	"unsafe"
 
 	"github.com/waj334/sigo-arduino-giga-r1-example/assets"
+	"github.com/waj334/sigo-arduino-giga-r1-example/board"
 	"github.com/waj334/sigo-arduino-giga-r1-example/graphics"
 	"pkg.si-go.dev/chip/arm/cortexm"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/dma2d"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/pin"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/rng"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/dma2d"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/rng"
 	"pkg.si-go.dev/chip/core/hal"
 	gigadisplay "pkg.si-go.dev/drivers/arduino/giga/display"
 	coredisplay "pkg.si-go.dev/drivers/core/display"
@@ -28,7 +29,7 @@ const (
 	DisplayStride = 512 * DisplayBPP
 	DisplaySize   = DisplayStride * DisplayHeight
 
-	LaneByteClockHz = dsiHostLaneByteHz
+	LaneByteClockHz = board.DSILaneByteHz
 )
 
 // displayRotation sets the screen orientation. The panel is physically
@@ -320,7 +321,7 @@ func displayCanvas(index int) graphics.Canvas {
 
 func initializeDisplay() error {
 	surface := framebufferSurface(frontBuffer)
-	pipelineConfig, err := gigadisplay.PipelineConfigForSurface(surface, LaneByteClockHz, pll3RHz)
+	pipelineConfig, err := gigadisplay.PipelineConfigForSurface(surface, LaneByteClockHz, board.PLL3RHz)
 	if err != nil {
 		return err
 	}

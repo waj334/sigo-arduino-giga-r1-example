@@ -186,7 +186,7 @@ func stateProvision(ctx context.Context) error {
 			}
 			provisionMode = false
 			fmt.Println("Leaving provision mode; starting Wi-Fi and HTTPS")
-			return configureNetworkHardware()
+			return configureNetworkHardware(ctx)
 		}
 		if err := renderFrame(); err != hal.NoError {
 			return err

@@ -12,47 +12,32 @@ import (
 	"net/http"
 	"net/sntp"
 	"os"
-	"pool"
 	"time"
 
 	"pkg.si-go.dev/chip/arm/cortexm"
 	_ "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
 	stm32h7x7 "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/dma2d"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/i2c"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/pin"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/qspi"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/rtc"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/sdio"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/timer"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/uart"
-	regaxi "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/reg/axi"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/dma2d"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/i2c"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/qspi"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/rtc"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/timer"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/uart"
+	regaxi "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/axi"
 	"pkg.si-go.dev/drivers/core/primitives"
 	"pkg.si-go.dev/drivers/core/primitives/color"
 	"pkg.si-go.dev/drivers/cypress/cyw4343w/wifi"
 	"pkg.si-go.dev/drivers/goodix/gt911"
+
+	"github.com/waj334/sigo-arduino-giga-r1-example/wlanipc"
 )
 
 const (
 	LEDR  = pin.PI12
 	LEDB  = pin.PE3
 	LEDG  = pin.PJ13
-	TIM2  = timer.TIM2
-	SDIO1 = sdio.SDIO1
-
-	BLEON = pin.PA10
-
-	WIFION       = pin.PB10
-	WIFIHOSTWAKE = pin.PI8
-
-	SDIO_D1  = pin.PC8
-	SDIO_D2  = pin.PC9
-	SDIO_D3  = pin.PC10
-	SDIO_D4  = pin.PC11
-	SDIO_CLK = pin.PC12
-	SDIO_CMD = pin.PD2
-
-	sdioFrequency = 50_000_000 // 50 Mhz
+	TIM2 = timer.TIM2
 
 	TOUCH_IRQ   = pin.PI1
 	TOUCH_RESET = pin.PI2
@@ -109,7 +94,10 @@ var (
 	I2C4 = i2c.I2C4
 	UART = uart.UART1
 
-	WifiHost = wifi.New[sdio.SDIO, Cache]()
+	// WifiHost is the Cortex-M7 end of the Wi-Fi driver, which runs on the
+	// Cortex-M4 (see cm4/ and wlanipc/). It implements net.NetDevice.
+	WifiHost wlanipc.Proxy[*stm32h7x7.Doorbell]
+	wifiBell = &stm32h7x7.Doorbell{TxSemID: wlanipc.SemCM7ToCM4, RxSemID: wlanipc.SemCM4ToCM7}
 	WLAN0    *net.NetInterface
 
 	// scanResults holds the networks found by the scan state; the join state
@@ -382,105 +370,6 @@ func configureDisplay() error {
 	return nil
 }
 
-func configureSDIO() error {
-	fmt.Println("Configuring SDIO...")
-	SDIO_D1.SetSpeedMode(pin.VeryHighSpeed)
-	SDIO_D2.SetSpeedMode(pin.VeryHighSpeed)
-	SDIO_D3.SetSpeedMode(pin.VeryHighSpeed)
-	SDIO_D4.SetSpeedMode(pin.VeryHighSpeed)
-	SDIO_CLK.SetSpeedMode(pin.VeryHighSpeed)
-	SDIO_CMD.SetSpeedMode(pin.VeryHighSpeed)
-
-	SDIO_D1.SetPullMode(pin.PullUp)
-	SDIO_D2.SetPullMode(pin.PullUp)
-	SDIO_D3.SetPullMode(pin.PullUp)
-	SDIO_D4.SetPullMode(pin.PullUp)
-	SDIO_CLK.SetPullMode(pin.PullUp)
-	SDIO_CMD.SetPullMode(pin.PullUp)
-
-	WIFIHOSTWAKE.SetMode(pin.Input)
-	WIFION.SetMode(pin.Output)
-	WIFION.High()
-
-	BLEON.SetMode(pin.Output)
-	BLEON.High()
-
-	time.Sleep(time.Millisecond * 250)
-
-	stm32h7x7.IrqSdmmc1.SetPriority(2)
-	if err := SDIO1.Configure(sdio.Config{
-		Enable: true,
-		CK:     SDIO_CLK,
-		Dn: [8]pin.Pin{
-			SDIO_D1,
-			SDIO_D2,
-			SDIO_D3,
-			SDIO_D4,
-		},
-		CMD: SDIO_CMD,
-		DMA: true,
-	}); err != nil {
-		fmt.Printf("Error configuring SDIO: %v\n", err)
-		return err
-	}
-
-	fmt.Println("Done configuring SDIO")
-	return nil
-}
-
-func configureWifiHost() error {
-	fmt.Println("Configuring Wi-Fi host...")
-	if err := WifiHost.Configure(wifi.Config[sdio.SDIO, Cache]{
-		Host:     SDIO1,
-		Firmware: firmware,
-		Nvram:    nvram,
-		Clm:      clm,
-
-		TxPool:      pool.MustNewFixed[Cache](txBacking[:], txSlotSize, 32),
-		RxPool:      pool.MustNewFixed[Cache](rxBacking[:], rxSlotSize, 32),
-		ControlPool: pool.MustNewFixed[Cache](ctrlBacking[:], ctrlSlotSize, 32),
-
-		//Debug: true,
-	}); err != nil {
-		fmt.Printf("Error configuring Wi-Fi host: %v\n", err)
-		return err
-	}
-	fmt.Println("Done configuring Wi-Fi host")
-
-	// Initialize the card.
-	fmt.Println("Initializing Wi-Fi card...")
-	if err := WifiHost.InitializeCard(); err != nil {
-		fmt.Printf("Error initializing Wi-Fi card: %v\n", err)
-		return err
-	}
-
-	// Reconfigure the SDIO host interface.
-	if err := SDIO1.Reconfigure(sdio.SecondaryConfig{
-		NegEdge:             false,
-		BusWidth:            sdio.Width4Bit,
-		BusSpeed:            sdio.Hs,
-		PowerSave:           false,
-		HardwareFlowControl: false,
-	}); err != nil {
-		fmt.Printf("Error reconfiguring SDIO: %v\n", err)
-		return err
-	}
-
-	if err := SDIO1.SetClockFrequency(sdioFrequency); err != nil {
-		fmt.Printf("Error setting SDIO clock frequency: %v\n", err)
-		return err
-	}
-
-	// Initialize the Wi-Fi subsystem.
-	if err := WifiHost.Initialize(); err != nil {
-		fmt.Printf("Error initializing Wi-Fi subsystem: %v\n", err)
-		return err
-	}
-
-	fmt.Println("Done initializing Wi-Fi card")
-	return nil
-}
-
 func stateInit(ctx context.Context) error {
 	// Configure the status LED.
 	configureLED()
@@ -526,20 +415,38 @@ func stateInit(ctx context.Context) error {
 	if provisionMode {
 		return nil
 	}
-	return configureNetworkHardware()
+	return configureNetworkHardware(ctx)
 }
 
-func configureNetworkHardware() error {
-	// Configure the SDIO bus.
-	if err := configureSDIO(); err != nil {
+// configureNetworkHardware starts the Cortex-M4, which owns SDIO1 and the
+// CYW4343W, and has it bring up the Wi-Fi chip. QSPI must already be
+// memory-mapped: the Cortex-M4 reads the Wi-Fi firmware from there.
+//
+// The Cortex-M4 configures its own pins (SDIO, WL_ON, WL_HOST_WAKE, BT_ON)
+// while this goroutine waits in Initialize. GPIO mode registers are shared
+// by both cores, so nothing on the Cortex-M7 may reconfigure pins until
+// Initialize returns.
+func configureNetworkHardware(ctx context.Context) error {
+	fmt.Println("Starting Cortex-M4 Wi-Fi core...")
+	if err := WifiHost.Init(wifiBell, firmware, nvram, clm); err != nil {
+		fmt.Printf("Error initializing Wi-Fi IPC: %v\n", err)
+		return err
+	}
+	stm32h7x7.BootCM4()
+	if err := WifiHost.Attach(ctx, wifiBell); err != nil {
+		fmt.Printf("Error attaching to Cortex-M4: %v\n", err)
 		return err
 	}
 
-	// Configure the Wi-Fi card on the SDIO bus.
-	if err := configureWifiHost(); err != nil {
+	fmt.Println("Initializing Wi-Fi card...")
+	initCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	err := WifiHost.Initialize(initCtx)
+	cancel()
+	if err != nil {
+		fmt.Printf("Error initializing Wi-Fi card: %v\n", err)
 		return err
 	}
-
+	fmt.Println("Done initializing Wi-Fi card")
 	return nil
 }
 
@@ -558,51 +465,33 @@ func stateStartPoll(ctx context.Context) {
 		}
 	}()
 
-	go func() {
-		for {
-			if ctx.Err() != nil {
-				return
-			}
-
-			// Process Wi-Fi events from the Wi-Fi host card.
-			if err := WifiHost.Poll(); err != nil {
-				fmt.Printf("Error occurred while polling Wi-Fi subsystem: %v\n", err)
-			}
-
-			time.Sleep(5 * time.Millisecond)
-		}
-	}()
+	// The Wi-Fi driver is polled on the Cortex-M4.
 }
 
 func stateBringUpWLAN(ctx context.Context) error {
 	// Start loads the CLM blob, configures the firmware (TX glomming, APSTA,
 	// country, event mask) and brings the radio up.
 	fmt.Println("Bringing up Wi-Fi interface...")
-	if err := WifiHost.Start(wifi.StartOptions{Country: wifiCountry}); err != nil {
+	if err := WifiHost.Start(ctx, wifi.StartOptions{Country: wifiCountry}); err != nil {
 		fmt.Printf("Error bringing up Wi-Fi interface: %v\n", err)
 		return err
 	}
 	fmt.Println("Done bringing up Wi-Fi interface")
 
-	if version, err := WifiHost.FirmwareVersion(); err == nil {
-		fmt.Printf("Firmware: %s\n", version)
-	}
-	if version, err := WifiHost.CLMVersion(); err == nil {
-		fmt.Printf("CLM: %s\n", version)
-	}
-
-	// Print the MAC address.
-	if mac, err := WifiHost.MACAddress(); err != nil {
-		fmt.Printf("Error getting MAC address: %v\n", err)
+	// Info also caches the MAC address the net stack reads via MACAddress.
+	fw, clmVersion, mac, err := WifiHost.Info(ctx)
+	if err != nil {
+		fmt.Printf("Error getting Wi-Fi info: %v\n", err)
 		return err
-	} else {
-		fmt.Printf("MAC: %02x:%02x:%02x:%02x:%02x:%02x\n",
-			mac[0], mac[1], mac[2], mac[3], mac[4], mac[5])
 	}
+	fmt.Printf("Firmware: %s\n", fw)
+	fmt.Printf("CLM: %s\n", clmVersion)
+	fmt.Printf("MAC: %02x:%02x:%02x:%02x:%02x:%02x\n",
+		mac[0], mac[1], mac[2], mac[3], mac[4], mac[5])
 
 	// Report link changes (association, key exchange, loss of the AP).
-	// The callback runs on the polling goroutine and must not call back into
-	// the driver.
+	// The callback runs on the proxy's dispatch goroutine and must not block
+	// or call back into the proxy.
 	WifiHost.SetLinkCallback(func(up bool) {
 		if up {
 			fmt.Println("Wi-Fi link up")
@@ -617,7 +506,7 @@ func stateBringUpWLAN(ctx context.Context) error {
 func stateScanNetworks(ctx context.Context) error {
 	fmt.Println("Scanning for Wi-Fi networks...")
 	scanCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	results, err := WifiHost.ScanNetworks(scanCtx, nil)
+	results, err := WifiHost.ScanNetworks(scanCtx)
 	cancel()
 	if err != nil {
 		fmt.Printf("Error scanning for Wi-Fi networks: %v\n", err)
@@ -661,14 +550,14 @@ func stateJoinNetwork(ctx context.Context) error {
 	}
 	fmt.Printf("Joined network %q\n", ssid)
 
-	if rssi, err := WifiHost.RSSI(); err == nil {
+	if rssi, err := WifiHost.RSSI(ctx); err == nil {
 		fmt.Printf("RSSI: %d dBm\n", rssi)
 	}
 
 	// Only now that the link is up and keyed do we register the interface,
 	// which kicks off DHCP. Registering earlier starts DHCP discovery on a
 	// link that isn't up yet.
-	WLAN0 = net.RegisterNetDevice(WifiHost)
+	WLAN0 = net.RegisterNetDevice(&WifiHost)
 	fmt.Println("Registered WiFi driver as net device")
 
 	return nil

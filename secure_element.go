@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/crc"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7/hal/i2c"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/crc"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/i2c"
 	"pkg.si-go.dev/chip/core/hal/hash"
 	"pkg.si-go.dev/drivers/microchip/cryptoauth"
 	"pkg.si-go.dev/drivers/microchip/cryptoauth/atecc608"

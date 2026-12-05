@@ -31,10 +31,22 @@ const (
 	fbSize   = uint8(21) // 4 MiB
 
 	// Region 4: 512 KiB AXI SRAM at 0x24000000 — Normal, Non-Cacheable.
-	// Holds SDIO DMA pools, Wi-Fi staging buffers, and DMA2D terminalLayerRAM.
+	// Holds DMA2D terminalLayerRAM and, in the top 128 KiB (wlanipc net
+	// window), the Cortex-M4's Wi-Fi DMA pools and the shared TX buffers. The
+	// Cortex-M7 reads received frames there in place, so it must stay
+	// non-cacheable.
 	axiSramBase   = 0x24000000
 	axiSramRegion = uint8(4)
 	axiSramSize   = uint8(18) // 512 KiB
+
+	// Region 7: 64 KiB D3 SRAM4 at 0x38000000 — Normal, Non-Cacheable,
+	// non-shareable, execute-never. Holds the wlanipc rings and call block
+	// shared with the Cortex-M4 (same attributes as
+	// stm32h7x7.ConfigureSharedSRAM4MPU, which this replaces so all regions
+	// are set up in one place).
+	sram4Base   = 0x38000000
+	sram4Region = uint8(7)
+	sram4Size   = uint8(15) // 64 KiB
 )
 
 func configureMPUForSDRAM() {
@@ -95,4 +107,18 @@ func configureMPUForQSPI() {
 
 	cortexm.DSB()
 	cortexm.ISB()
+}
+
+func configureMPUForSharedSRAM4() {
+	mpu.Mpu.Rnr.SetRegion(sram4Region)
+	mpu.Mpu.Rbar.SetAddr(sram4Base >> 5)
+	mpu.Mpu.Rasr.SetXn(true)
+	mpu.Mpu.Rasr.SetAp(sdramAp)
+	mpu.Mpu.Rasr.SetTex(sdramTex)
+	mpu.Mpu.Rasr.SetS(false) // S=1 makes AXI-to-AHB4 exclusive accesses fault
+	mpu.Mpu.Rasr.SetC(false)
+	mpu.Mpu.Rasr.SetB(false)
+	mpu.Mpu.Rasr.SetSrd(0)
+	mpu.Mpu.Rasr.SetSize(sram4Size)
+	mpu.Mpu.Rasr.SetEnable(true)
 }
