@@ -403,6 +403,10 @@ func renderFrame() hal.Error {
 			}
 		}
 
+		if err := drawClock(canvas); err != nil {
+			return hal.ErrInvalidState
+		}
+
 		// The terminal text goes on top of everything else.
 		if err := Console.Draw(canvas, term.X, term.Y); err != nil {
 			return hal.ErrInvalidState
@@ -426,4 +430,50 @@ func renderFrame() hal.Error {
 
 	frontBuffer, backBuffer = backBuffer, frontBuffer
 	return hal.NoError
+}
+
+// clockMargin is the gap between the top edge of the screen and the clock's
+// panel.
+const clockMargin = 8
+
+// clockPadding is the space between the clock text and the edge of its panel.
+const clockPadding = 6
+
+// clockText is the clock's "YYYY-MM-DD HH:MM:SS UTC" text, formatted in
+// place each frame so drawing it allocates nothing.
+var clockText = []byte("0000-00-00 00:00:00 UTC")
+
+// putDigits writes v as n zero-padded decimal digits into b.
+func putDigits(b []byte, v, n int) {
+	for i := n - 1; i >= 0; i-- {
+		b[i] = byte('0' + v%10)
+		v /= 10
+	}
+}
+
+// drawClock draws the current wall-clock date and time (UTC, seeded from the
+// RTC and corrected by SNTP) centered along the top edge of the canvas, over
+// the background and the logo.
+func drawClock(canvas graphics.Canvas) error {
+	now := time.Now().UTC()
+	year, month, day := now.Date()
+	h, m, s := now.Clock()
+	putDigits(clockText[0:], year, 4)
+	putDigits(clockText[5:], int(month), 2)
+	putDigits(clockText[8:], day, 2)
+	putDigits(clockText[11:], h, 2)
+	putDigits(clockText[14:], m, 2)
+	putDigits(clockText[17:], s, 2)
+	w := len(clockText) * terminalFont.CellWidth
+	x := (canvas.Width() - w) / 2
+	y := clockMargin + clockPadding
+
+	// Same translucent black panel as the terminal, padded around the text.
+	if err := graphics.FillRectAlpha(canvas, x-clockPadding, clockMargin,
+		w+2*clockPadding, terminalFont.CellHeight+2*clockPadding, terminalPanelColor); err != nil {
+		return err
+	}
+	_, err := graphics.DrawText(canvas, &terminalFont, x, y,
+		unsafe.String(&clockText[0], len(clockText)), terminalTextColor)
+	return err
 }
