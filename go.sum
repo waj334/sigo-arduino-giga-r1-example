@@ -1,5 +1,7 @@
 golang.org/x/exp v0.0.0-20250620022241-b7579e27df2b h1:M2rDM6z3Fhozi9O7NWsxAkg/yqS/lQJ6PmkyIV3YP+o=
 golang.org/x/exp v0.0.0-20250620022241-b7579e27df2b/go.mod h1:3//PLf8L/X+8b4vuAfHzxeRUl04Adcb341+IGKfnqS8=
+pkg.si-go.dev/board v0.0.0-20261206043251-bc339cf4d873 h1:GICyyHNBxWTcLMr4PxStuAQSBVQ8a2oOxydhFnjKJDI=
+pkg.si-go.dev/board v0.0.0-20261206043251-bc339cf4d873/go.mod h1:vwbhFAatAA/91rtn6ap6Q/ZQSlWh70y2wpqNeazoV0A=
 pkg.si-go.dev/chip v0.0.0-20250822234245-1e12b76519dd h1:MrW+80GlVeWs61VuEch7m+n64w+5rF/NQx/2oDMLHT4=
 pkg.si-go.dev/chip v0.0.0-20261206043204-4a4b2235a66e h1:SHdOjLzejLuMV+IEGEU6bmojHns49Aa+ulwJMHqfGJc=
 pkg.si-go.dev/chip v0.0.0-20261206043204-4a4b2235a66e/go.mod h1:n7XNU0mvYv+UHFsYoNMRinFfUmcNR+HSDdXVMBQ9B18=
