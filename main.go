@@ -14,6 +14,7 @@ import (
 	"os"
 	"time"
 
+	"pkg.si-go.dev/board/arduino/gigar1wifi"
 	"pkg.si-go.dev/chip/arm/cortexm"
 	_ "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
 	stm32h7x7 "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
@@ -34,13 +35,10 @@ import (
 )
 
 const (
-	LEDR  = pin.PI12
-	LEDB  = pin.PE3
-	LEDG  = pin.PJ13
+	LEDR = gigar1wifi.LEDRed
+	LEDB = gigar1wifi.LEDBlue
+	LEDG = gigar1wifi.LEDGreen
 	TIM2 = timer.TIM2
-
-	TOUCH_IRQ   = pin.PI1
-	TOUCH_RESET = pin.PI2
 
 	timescale = uint64(time.Microsecond)
 
@@ -90,9 +88,9 @@ var clm []byte
 var nvram []byte
 
 var (
-	QSPI = qspi.QSPI
-	I2C4 = i2c.I2C4
-	UART = uart.UART1
+	QSPI = gigar1wifi.Flash
+	I2C4 = gigar1wifi.I2C1  // SDA1/SCL1 (I2C4)
+	UART = gigar1wifi.UART0 // TX0/RX0 (USART1)
 
 	// WifiHost is the Cortex-M7 end of the Wi-Fi driver, which runs on the
 	// Cortex-M4 (see cm4/ and wlanipc/). It implements net.NetDevice.
@@ -124,8 +122,8 @@ func init() {
 	// Configure UART
 	err := UART.Configure(uart.Config{
 		Enable: true,
-		TX:     pin.PA9,
-		RX:     pin.PB7,
+		TX:     gigar1wifi.TX0,
+		RX:     gigar1wifi.RX0,
 		// FrameFormat:     uart.UsartFrame,
 		Baud:            115_200,
 		CharacterSize:   8,
@@ -216,8 +214,8 @@ func configureI2C() error {
 	fmt.Println("Configuring I2C...")
 	if err := I2C4.Configure(i2c.Config{
 		Enabled:        true,
-		SDA:            pin.PH12,
-		SCL:            pin.PB6,
+		SDA:            gigar1wifi.SDA1,
+		SCL:            gigar1wifi.SCL1,
 		ClockFrequency: 400_000,
 		Timing:         0x10B81F5B,
 	}); err != nil {
@@ -231,23 +229,17 @@ func configureI2C() error {
 func configureTouchController() error {
 	fmt.Println("Initializing touch controller...")
 	var err error
-	TouchController, err = gt911.NewGT911[*i2c.I2C, pin.Pin](
-		gt911.Config[*i2c.I2C, pin.Pin]{
-			I2C:         I2C4,
-			IRQ:         TOUCH_IRQ,
-			Reset:       TOUCH_RESET,
-			XResolution: DisplayWidth,
-			YResolution: DisplayHeight,
-			InputMode:   pin.Input,
-			OutputMode:  pin.Output,
-			IRQMode:     pin.RisingEdge,
-			OnTouch: func(points []gt911.TouchPoint) {
-				var p [10]gt911.TouchPoint
-				copy(p[:], points)
-				TouchMailbox.TrySend(p)
-			},
-			ReadInInterrupt: false,
-		})
+	touchConfig := gigar1wifi.DisplayTouchConfig
+	touchConfig.I2C = I2C4
+	touchConfig.XResolution = DisplayWidth
+	touchConfig.YResolution = DisplayHeight
+	touchConfig.OnTouch = func(points []gt911.TouchPoint) {
+		var p [10]gt911.TouchPoint
+		copy(p[:], points)
+		TouchMailbox.TrySend(p)
+	}
+	touchConfig.ReadInInterrupt = false
+	TouchController, err = gt911.NewGT911(touchConfig)
 
 	if err != nil {
 		fmt.Println("touch controller creation failed:", err.Error())
@@ -278,23 +270,13 @@ func configureTouchController() error {
 
 func configureQSPI() error {
 	fmt.Println("Initializing QSPI...")
-	if err := QSPI.Configure(qspi.Config{
-		Enable:        true,
-		Signaling:     qspi.QuadMode,
-		Selection:     qspi.Flash0,
-		Prescaler:     2,  // DIV2 = 100 Mhz on PLL2R (200 MHz)
-		Size:          23, // 16 MiB
-		CSHighCycles:  2,
-		FIFOThreshold: 0,
-		SampleShift:   true,
-
-		CLK:     pin.PF10,
-		BK1_NCS: pin.PG6,
-		BK1_IO0: pin.PD11,
-		BK1_IO1: pin.PD12,
-		BK1_IO2: pin.PE2,
-		BK1_IO3: pin.PF6,
-	}); err != nil {
+	qspiConfig := gigar1wifi.FlashConfig // quad mode, 16 MiB, pins
+	qspiConfig.Enable = true
+	qspiConfig.Prescaler = 2 // DIV2 = 100 Mhz on PLL2R (200 MHz)
+	qspiConfig.CSHighCycles = 2
+	qspiConfig.FIFOThreshold = 0
+	qspiConfig.SampleShift = true
+	if err := QSPI.Configure(qspiConfig); err != nil {
 		fmt.Println("qspi configure failed:", err.Error())
 		return err
 	}

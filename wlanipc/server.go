@@ -15,7 +15,7 @@ import (
 )
 
 // Driver is the type constraint for Server's driver: the subset of
-// *wifi.Cyw4343w[HostT, CacheT] the server uses. It is only a constraint, so
+// *wifi.Cyw4343w[BusT, CacheT] the server uses. It is only a constraint, so
 // this package does not depend on a core's SDIO HAL, yet Server[D, B, P] holds the
 // concrete driver type and calls its methods directly, not through an
 // interface.
@@ -55,13 +55,13 @@ type Server[D Driver, B ipc.Doorbell, P WakePin] struct {
 	drv D
 
 	// BringUp runs for OpInit: configure SDIO, drv.Configure (using the blobs
-	// from Firmware/Nvram/Clm and the pools from Pools), InitializeCard,
-	// switch SDIO to 4-bit/50 MHz, then drv.Initialize. Board-specific, so the
-	// CM4 main package supplies it.
+	// from Firmware/Nvram/Clm and the pools from Pools), the SDIO bus's
+	// InitializeCard, switch SDIO to 4-bit/50 MHz, then drv.Initialize.
+	// Board-specific, so the CM4 main package supplies it.
 	BringUp func() error
 
 	// HostWake is the WL_HOST_WAKE input, which the chip drives high while it
-	// has an interrupt pending for the host (wifi.Config.HostWakeOOB). The
+	// has an interrupt pending for the host (wifi.SDIOBusConfig.HostWakeOOB). The
 	// poll goroutine keeps polling while it is high and otherwise sleeps
 	// until the pin's rising-edge interrupt handler calls Wake. With P =
 	// NoHostWake the poll goroutine polls every millisecond instead.

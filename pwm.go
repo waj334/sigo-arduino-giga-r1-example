@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"pkg.si-go.dev/board/arduino/gigar1wifi"
 	stm32h7x7 "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
 	h7pwm "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pwm"
@@ -19,18 +20,18 @@ import (
 // Each maps to an independent hardware timer channel without conflicting with
 // TIM2 (runtime clock) or TIM5 (software PWM fallback).
 const (
-	PWM_D2  = pin.PA3  // TIM15_CH2
-	PWM_D3  = pin.PA2  // TIM15_CH1
-	PWM_D4  = pin.PJ8  // TIM8_CH1
-	PWM_D5  = pin.PA7  // TIM3_CH2
-	PWM_D6  = pin.PD13 // TIM4_CH2
-	PWM_D7  = pin.PB4  // TIM3_CH1
-	PWM_D8  = pin.PB8  // TIM16_CH1
-	PWM_D9  = pin.PB9  // TIM17_CH1
-	PWM_D10 = pin.PK1  // TIM1_CH1
-	PWM_D11 = pin.PJ10 // TIM8_CH2
-	PWM_D12 = pin.PJ11 // TIM1_CH2
-	PWM_D13 = pin.PH6  // TIM12_CH1
+	PWM_D2  = gigar1wifi.D2  // PA3, TIM15_CH2
+	PWM_D3  = gigar1wifi.D3  // PA2, TIM15_CH1
+	PWM_D4  = gigar1wifi.D4  // PJ8, TIM8_CH1
+	PWM_D5  = gigar1wifi.D5  // PA7, TIM3_CH2
+	PWM_D6  = gigar1wifi.D6  // PD13, TIM4_CH2
+	PWM_D7  = gigar1wifi.D7  // PB4, TIM3_CH1
+	PWM_D8  = gigar1wifi.D8  // PB8, TIM16_CH1
+	PWM_D9  = gigar1wifi.D9  // PB9, TIM17_CH1
+	PWM_D10 = gigar1wifi.D10 // PK1, TIM1_CH1
+	PWM_D11 = gigar1wifi.D11 // PJ10, TIM8_CH2
+	PWM_D12 = gigar1wifi.D12 // PJ11, TIM1_CH2
+	PWM_D13 = gigar1wifi.D13 // PH6, TIM12_CH1
 
 	softPWMTimer       = timer.TIM5
 	defaultSoftPWMHz   = 500

@@ -52,7 +52,7 @@ const (
 	CtrlPoolAddr = RxPoolAddr + RxPoolSlotSize*RxPoolSlotCount
 
 	// TransferBufAddr is the driver's staging buffer for short CMD53
-	// transfers (wifi.Config.TransferBuffer): its default lives in .bss,
+	// transfers (wifi.SDIOBusConfig.TransferBuffer): its default lives in .bss,
 	// which on the CM4 is D2 SRAM that SDMMC1 cannot reach.
 	TransferBufSize = 64
 	TransferBufAddr = (CtrlPoolAddr + CtrlPoolSlotSize*CtrlPoolCount + 31) &^ 31

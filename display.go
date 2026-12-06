@@ -8,9 +8,9 @@ import (
 	"github.com/waj334/sigo-arduino-giga-r1-example/assets"
 	"github.com/waj334/sigo-arduino-giga-r1-example/board"
 	"github.com/waj334/sigo-arduino-giga-r1-example/graphics"
+	"pkg.si-go.dev/board/arduino/gigar1wifi"
 	"pkg.si-go.dev/chip/arm/cortexm"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/dma2d"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/rng"
 	"pkg.si-go.dev/chip/core/hal"
 	gigadisplay "pkg.si-go.dev/drivers/arduino/giga/display"
@@ -326,14 +326,11 @@ func initializeDisplay() error {
 		return err
 	}
 
-	Screen = gigadisplay.New(gigadisplay.Config{
-		Surface:        surface,
-		ResetPin:       pin.PC6,
-		TEPin:          pin.PI0,
-		BacklightPin:   pin.PB12,
-		PipelineConfig: pipelineConfig,
-		FillColor:      0xFFFFFFFF,
-	})
+	config := gigar1wifi.DisplayConfig // reset, TE and backlight pins
+	config.Surface = surface
+	config.PipelineConfig = pipelineConfig
+	config.FillColor = 0xFFFFFFFF
+	Screen = gigadisplay.New(config)
 
 	if err := Screen.Init(); err != nil {
 		return err

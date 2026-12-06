@@ -108,9 +108,9 @@ The CM4 alone enables SDMMC1 and EXTI9_5 (PI8, WL_HOST_WAKE). The shared
 pin HAL unmasks the line in EXTI_C2IMR1 on the CM4 build, so the CM7's
 EXTI_CPUIMR1 is untouched.
 
-The driver is configured with `HostWakeOOB`, which sets the CYW4343W's
-separate-interrupt register so WL_HOST_WAKE goes high while the chip has an
-interrupt pending. `Server.poll` keeps polling while the pin is high, and
+The driver's SDIO bus is created with `wifi.SDIOBusConfig.HostWakeOOB`,
+which sets the CYW4343W's separate-interrupt register so WL_HOST_WAKE goes
+high while the chip has an interrupt pending. `Server.poll` keeps polling while the pin is high, and
 otherwise parks in `event.Event.WaitTimeout` (sigo's `event` package) until
 the rising-edge handler calls `Server.Wake`. An edge between the level check
 and the wait stays pending in the Event, so none are lost. The wait is capped
