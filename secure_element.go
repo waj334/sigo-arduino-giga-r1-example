@@ -12,7 +12,7 @@ import (
 	cryptoauthi2c "pkg.si-go.dev/drivers/microchip/cryptoauth/i2c"
 )
 
-type secureElementDevice = atecc608.Device[*cryptoauthi2c.Transport[*i2c.I2C], crc.Engine, hash.Software]
+type secureElementDevice = atecc608.Device[*cryptoauthi2c.Transport[*i2c.I2C], crc.CRC, hash.Software]
 
 // Provisioning and TLS share one driver instance on the touch controller's bus.
 var secureElement *secureElementDevice

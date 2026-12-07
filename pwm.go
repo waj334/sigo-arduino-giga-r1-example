@@ -53,12 +53,12 @@ type pwmPinSlot struct {
 	pin        pin.Pin
 	isHardware bool
 	hw         *h7pwm.Channel
-	sw         *corepwm.SoftwareChannel[pin.Pin]
+	sw         *corepwm.SoftwareChannel[pin.Pin, timer.TIM]
 }
 
 var (
 	pwmMu         sync.Mutex
-	softGroup     corepwm.SoftwareGroup[pin.Pin]
+	softGroup     corepwm.SoftwareGroup[pin.Pin, timer.TIM]
 	softGroupInit bool
 	pwmSlots      [maxTrackedPWMSlots]pwmPinSlot
 )
@@ -73,7 +73,7 @@ func initPWMSubsystemLocked() error {
 	// Keep software PWM IRQ below runtime clock (TIM2=1) and Wi-Fi SDIO (SDMMC1=2).
 	stm32h7x7.IrqTim5.SetPriority(3)
 
-	if err := softGroup.Configure(corepwm.SoftwareConfig{
+	if err := softGroup.Configure(corepwm.SoftwareConfig[timer.TIM]{
 		Timer:     softPWMTimer,
 		Frequency: defaultSoftPWMHz,
 	}); err != nil {
@@ -180,7 +180,7 @@ func DrivePWM(p pin.Pin, cfg PinPWMConfig) (ch corepwm.Channel, isHardware bool,
 		return nil, false, err
 	}
 	p.SetOutputMode(pin.PushPull)
-	p.SetPullMode(pin.NoPull)
+	p.SetPullMode(pin.PullNone)
 	p.SetSpeedMode(pin.LowSpeed)
 	p.SetMode(pin.Output)
 

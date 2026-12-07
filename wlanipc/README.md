@@ -118,7 +118,7 @@ at `HostWakeFallback` (10 ms) only so the driver still runs if a board never
 raises the pin.
 
 `Server` is generic over the driver, the doorbell and the pin
-(`Server[*wifi.Cyw4343w[sdio.SDIO, Cache], *cm4.Doorbell, pin.Pin]`), so
+(`Server[*gigar1wifi.WiFi, *cm4.Doorbell, pin.Pin]`), so
 `Poll`, `Notify` and `pin.Pin.Get` are direct calls. A board without the
 pin uses `NoHostWake`, which polls every millisecond.
 

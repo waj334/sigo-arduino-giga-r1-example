@@ -14,7 +14,7 @@ import (
 	"pkg.si-go.dev/chip/arm/cortexm"
 	cm4 "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm4"
 	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/sdio"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/sdmmc"
 	"pkg.si-go.dev/drivers/cypress/cyw4343w/wifi"
 
 	"github.com/waj334/sigo-arduino-giga-r1-example/board"
@@ -90,9 +90,9 @@ func main() {
 		if err := wifiBus.InitializeCard(); err != nil {
 			return err
 		}
-		if err := gigar1wifi.WiFiHost.Reconfigure(sdio.SecondaryConfig{
-			BusWidth: sdio.Width4Bit,
-			BusSpeed: sdio.Hs,
+		if err := gigar1wifi.WiFiHost.Reconfigure(sdmmc.SecondaryConfig{
+			BusWidth: sdmmc.Width4Bit,
+			BusSpeed: sdmmc.Hs,
 		}); err != nil {
 			return err
 		}
