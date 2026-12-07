@@ -9,6 +9,8 @@ import (
 	"io"
 	"mailbox"
 	"net"
+	"net/backend/lwip"
+	_ "net/backend/lwip/bind"
 	"net/http"
 	"net/sntp"
 	"os"
@@ -96,7 +98,7 @@ var (
 	// Cortex-M4 (see cm4/ and wlanipc/). It implements net.NetDevice.
 	WifiHost wlanipc.Proxy[*stm32h7x7.Doorbell]
 	wifiBell = &stm32h7x7.Doorbell{TxSemID: wlanipc.SemCM7ToCM4, RxSemID: wlanipc.SemCM4ToCM7}
-	WLAN0    *net.NetInterface
+	WLAN0    *lwip.NetInterface
 
 	// scanResults holds the networks found by the scan state; the join state
 	// uses it to pick the target network's security type.
@@ -146,9 +148,6 @@ func init() {
 		panic(err)
 	}
 	stm32h7x7.IrqTim2.SetPriority(1)
-
-	// Service the networking stack.
-	go net.Poll()
 
 	// Init the touch controller mailbox
 	TouchMailbox.Init(TouchPoints[:], mailbox.Coalesce)
@@ -539,7 +538,7 @@ func stateJoinNetwork(ctx context.Context) error {
 	// Only now that the link is up and keyed do we register the interface,
 	// which kicks off DHCP. Registering earlier starts DHCP discovery on a
 	// link that isn't up yet.
-	WLAN0 = net.RegisterNetDevice(&WifiHost)
+	WLAN0 = lwip.RegisterNetDevice(&WifiHost)
 	fmt.Println("Registered WiFi driver as net device")
 
 	return nil

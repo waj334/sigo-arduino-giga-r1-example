@@ -2,7 +2,7 @@ package wlanipc
 
 import (
 	"context"
-	"net"
+	"net/device"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,8 +12,8 @@ import (
 	"pkg.si-go.dev/drivers/ipc"
 )
 
-// Proxy runs on the Cortex-M7. It implements net.NetDevice, so
-// net.RegisterNetDevice(proxy) replaces net.RegisterNetDevice(WifiHost), and
+// Proxy runs on the Cortex-M7. It implements device.NetDevice, so
+// lwip.RegisterNetDevice(proxy) replaces lwip.RegisterNetDevice(WifiHost), and
 // it mirrors the parts of the wifi driver API that main.go uses.
 //
 // B is the core's doorbell type (*cm7.Doorbell on the GIGA). It is a type
@@ -35,7 +35,7 @@ type Proxy[B ipc.Doorbell] struct {
 
 	txFree chan uint8
 
-	rxCb   func(net.RxFrame)
+	rxCb   func(device.RxFrame)
 	linkCb func(up bool)
 	mac    [6]byte
 }
@@ -84,7 +84,7 @@ func (p *Proxy[B]) dispatch(ctx context.Context) {
 		}
 		switch m.Kind {
 		case KindRx:
-			frame := net.RxFrame{
+			frame := device.RxFrame{
 				// The frame stays in the CM4's RX pool (non-cacheable on the CM7).
 				Data:         unsafe.Slice((*byte)(unsafe.Pointer(uintptr(m.A))), m.B),
 				ReleaseFn:    releaseRx[B],
@@ -110,7 +110,7 @@ func (p *Proxy[B]) dispatch(ctx context.Context) {
 	}
 }
 
-// releaseRx is the net.RxFrame.ReleaseFn for proxied frames. It is a plain
+// releaseRx is the device.RxFrame.ReleaseFn for proxied frames. It is a plain
 // function (not a closure) so building an RxFrame allocates nothing.
 func releaseRx[B ipc.Doorbell](owner, _ unsafe.Pointer, token uint32) {
 	p := (*Proxy[B])(owner)
@@ -127,7 +127,7 @@ func (p *Proxy[B]) send(m Msg) error {
 	return nil
 }
 
-// ---- net.NetDevice ----
+// ---- device.NetDevice ----
 
 func (p *Proxy[B]) SendEthernet(frame []byte) error {
 	if len(frame) > MaxFrame {
@@ -151,7 +151,7 @@ func (p *Proxy[B]) SendEthernet(frame []byte) error {
 
 func (p *Proxy[B]) MACAddress() ([6]byte, error) { return p.mac, nil }
 
-func (p *Proxy[B]) SetRxCallback(fn func(frame net.RxFrame)) { p.rxCb = fn }
+func (p *Proxy[B]) SetRxCallback(fn func(frame device.RxFrame)) { p.rxCb = fn }
 
 // ---- control API (mirrors the wifi driver calls in main.go) ----
 

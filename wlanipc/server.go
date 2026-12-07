@@ -3,7 +3,7 @@ package wlanipc
 import (
 	"context"
 	"event"
-	"net"
+	"net/device"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -20,7 +20,7 @@ import (
 // concrete driver type and calls its methods directly, not through an
 // interface.
 type Driver interface {
-	net.NetDevice
+	device.NetDevice
 	Poll() error
 	Start(opts wifi.StartOptions) error
 	FirmwareVersion() (string, error)
@@ -79,7 +79,7 @@ type Server[D Driver, B ipc.Doorbell, P WakePin] struct {
 	down ipc.Channel[Msg, B]
 
 	rxMu     sync.Mutex
-	inflight [RxInflight]net.RxFrame
+	inflight [RxInflight]device.RxFrame
 	used     uint32 // bitmap of inflight slots
 
 	calls chan Msg
@@ -264,7 +264,7 @@ func (s *Server[D, B, P]) poll() {
 
 // onRx runs on the poll goroutine. It parks the driver's frame in the
 // inflight table and hands the CM7 its address; the CM7 reads it in place.
-func (s *Server[D, B, P]) onRx(f net.RxFrame) {
+func (s *Server[D, B, P]) onRx(f device.RxFrame) {
 	s.rxMu.Lock()
 	tok := -1
 	for i := 0; i < RxInflight; i++ {
@@ -292,7 +292,7 @@ func (s *Server[D, B, P]) releaseRx(tok uint32) {
 	}
 	s.rxMu.Lock()
 	f := s.inflight[tok]
-	s.inflight[tok] = net.RxFrame{}
+	s.inflight[tok] = device.RxFrame{}
 	s.used &^= 1 << tok
 	s.rxMu.Unlock()
 	f.Release()
