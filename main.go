@@ -311,22 +311,16 @@ func configureDMA2D() error {
 	if err := dma2d.DMA2D.Configure(dma2d.Config{
 		Interrupt: true,
 		Priority:  0x10,
-		// Keep dead time disabled so DMA2D runs at full throughput, and prevent
-		// LTDC FIFO underruns at the AXI bus matrix instead (below). Note that
-		// STM32H7 LTDC_ISR.FUIF is gated by LTDC_IER.FUIE, so underruns are
-		// invisible unless LTDC_IER is enabled.
+		// Use AXI arbitration below to prioritize display reads.
 		DeadTimeEnable: false,
 	}); err != nil {
 		fmt.Printf("Error configuring DMA2D: %v\n", err)
 		return err
 	}
 
-	// Give LTDC (INI6) maximum read QoS over Cortex-M7 (INI2) and DMA2D (INI5),
-	// and limit FMC target (TARG1), Cortex-M7 (INI2), and DMA2D (INI5) to 1
-	// outstanding AXI read and 1 outstanding write. Keeping pending requests
-	// upstream of FMC's slave queue ensures LTDC (ARQOS=15) always wins the next
-	// arbitration slot, preventing FIFO underruns (RGB888 channel rotation /
-	// tearing) without needing DMA2D dead-time throttling.
+	// Prioritize LTDC reads over CM7 heap traffic and DMA2D drawing. Limit
+	// outstanding transactions at the initiators and at the FMC switch
+	// matrix target (TARG5 in RM0399) so requests arbitrate upstream.
 	regaxi.Axi.Axiini6readqos.SetArqos(15)
 	regaxi.Axi.Axiini2readqos.SetArqos(1)
 	regaxi.Axi.Axiini2writeqos.SetAwqos(1)
@@ -336,8 +330,8 @@ func configureDMA2D() error {
 	regaxi.Axi.Axiini2fnmod.SetWriteissoverride(true)
 	regaxi.Axi.Axiini5fnmod.SetReadissoverride(true)
 	regaxi.Axi.Axiini5fnmod.SetWriteissoverride(true)
-	regaxi.Axi.Axitarg1fnmod.SetReadissoverride(true)
-	regaxi.Axi.Axitarg1fnmod.SetWriteissoverride(true)
+	regaxi.Axi.Axitarg5fnmodissbm.SetReadissoverride(true)
+	regaxi.Axi.Axitarg5fnmodissbm.SetWriteissoverride(true)
 	cortexm.DSB()
 
 	fmt.Println("Done initializing DMA2D")
