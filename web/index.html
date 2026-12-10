@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GIGA R1 Color Control</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <h1>GIGA R1 Color Control</h1>
+    <label>Color mode
+      <select id="mode">
+        <option value="random">Random</option>
+        <option value="mqtt">MQTT</option>
+        <option value="manual">Manual (web UI)</option>
+      </select>
+    </label>
+    <fieldset><legend>Choose a color</legend>
+      <div id="palette">
+        <button type="button" value="#FF0000" aria-label="Red" title="Red" style="background-color:#FF0000"></button>
+        <button type="button" value="#FF8800" aria-label="Orange" title="Orange" style="background-color:#FF8800"></button>
+        <button type="button" value="#FFFF00" aria-label="Yellow" title="Yellow" style="background-color:#FFFF00"></button>
+        <button type="button" value="#00FF00" aria-label="Green" title="Green" style="background-color:#00FF00"></button>
+        <button type="button" value="#00FFFF" aria-label="Cyan" title="Cyan" style="background-color:#00FFFF"></button>
+        <button type="button" value="#0000FF" aria-label="Blue" title="Blue" style="background-color:#0000FF"></button>
+        <button type="button" value="#AA44FF" aria-label="Purple" title="Purple" style="background-color:#AA44FF"></button>
+        <button type="button" value="#FF4499" aria-label="Pink" title="Pink" style="background-color:#FF4499"></button>
+        <button type="button" value="#FFFFFF" aria-label="White" title="White" style="background-color:#FFFFFF"></button>
+        <button type="button" value="#000000" aria-label="Black" title="Black" style="background-color:#000000"></button>
+      </div>
+      <label for="color">Hex color <span id="preview" aria-hidden="true"></span></label>
+      <input id="color" type="text" maxlength="7" value="#20A0FF" spellcheck="false">
+    </fieldset>
+    <fieldset><legend>Apply color to</legend>
+      <label><input id="led" type="checkbox" checked> RGB LED</label>
+      <label><input id="screen" type="checkbox" checked> Screen background</label>
+    </fieldset>
+    <button id="apply">Apply color</button>
+    <p id="status" role="status">Loading device state…</p>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

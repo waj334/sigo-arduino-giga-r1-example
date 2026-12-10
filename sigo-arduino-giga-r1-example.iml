@@ -19,6 +19,8 @@
           <option value="baremetal" />
           <option value="cm7" />
           <option value="cm4" />
+          <option value="stm32h747xi_cm7" />
+          <option value="stm32h747xi_cm4" />
         </array>
       </option>
     </buildTags>

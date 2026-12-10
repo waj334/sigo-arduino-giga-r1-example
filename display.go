@@ -62,6 +62,8 @@ const minColorDistance = 180
 const maxColorAttempts = 32
 
 var (
+	deviceIPText       [len("IP: 255.255.255.255")]byte
+	deviceIPTextLen    int
 	bgMu               sync.Mutex
 	fadeFromColor      uint32
 	fadeToColor        uint32
@@ -169,6 +171,9 @@ func currentBackgroundColor() uint32 {
 }
 
 func currentBackgroundColorLocked(now time.Time) uint32 {
+	if currentColorMode() == colorModeManual && bgMQTTControlled {
+		return fadeToColor
+	}
 	if bgMQTTControlled {
 		if activeFadeDuration <= 0 {
 			fadeFromColor = fadeToColor
@@ -403,6 +408,12 @@ func renderFrame() hal.Error {
 		if err := drawClock(canvas); err != nil {
 			return hal.ErrInvalidState
 		}
+		if deviceIPTextLen > 0 {
+			text := unsafe.String(&deviceIPText[0], deviceIPTextLen)
+			if err := drawTopLabel(canvas, labelMargin, text); err != nil {
+				return hal.ErrInvalidState
+			}
+		}
 
 		// The terminal text goes on top of everything else.
 		if err := Console.Draw(canvas, term.X, term.Y); err != nil {
@@ -429,12 +440,10 @@ func renderFrame() hal.Error {
 	return hal.NoError
 }
 
-// clockMargin is the gap between the top edge of the screen and the clock's
-// panel.
-const clockMargin = 8
-
-// clockPadding is the space between the clock text and the edge of its panel.
-const clockPadding = 6
+const (
+	labelMargin  = 8
+	labelPadding = 6
+)
 
 // clockText is the clock's "YYYY-MM-DD HH:MM:SS UTC" text, formatted in
 // place each frame so drawing it allocates nothing.
@@ -462,15 +471,16 @@ func drawClock(canvas graphics.Canvas) error {
 	putDigits(clockText[14:], m, 2)
 	putDigits(clockText[17:], s, 2)
 	w := len(clockText) * terminalFont.CellWidth
-	x := (canvas.Width() - w) / 2
-	y := clockMargin + clockPadding
+	panelX := (canvas.Width()-w)/2 - labelPadding
+	return drawTopLabel(canvas, panelX, unsafe.String(&clockText[0], len(clockText)))
+}
 
-	// Same translucent black panel as the terminal, padded around the text.
-	if err := graphics.FillRectAlpha(canvas, x-clockPadding, clockMargin,
-		w+2*clockPadding, terminalFont.CellHeight+2*clockPadding, terminalPanelColor); err != nil {
+func drawTopLabel(canvas graphics.Canvas, panelX int, text string) error {
+	width := len(text)*terminalFont.CellWidth + 2*labelPadding
+	height := terminalFont.CellHeight + 2*labelPadding
+	if err := graphics.FillRectAlpha(canvas, panelX, labelMargin, width, height, terminalPanelColor); err != nil {
 		return err
 	}
-	_, err := graphics.DrawText(canvas, &terminalFont, x, y,
-		unsafe.String(&clockText[0], len(clockText)), terminalTextColor)
+	_, err := graphics.DrawText(canvas, &terminalFont, panelX+labelPadding, labelMargin+labelPadding, text, terminalTextColor)
 	return err
 }

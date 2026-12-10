@@ -120,6 +120,9 @@ func onMQTTMessage(msg *mqtt.Message) {
 		handled = applyPWMCommand(pwmCmd)
 	} else if ledCmd, ok := parseLEDCommand(msg.Payload); ok {
 		handled = true
+		if currentColorMode() != colorModeMQTT {
+			goto mqttAck
+		}
 		if ledCmd.HasBrightness {
 			setLEDBrightness(ledCmd.Brightness)
 		}
@@ -132,6 +135,7 @@ func onMQTTMessage(msg *mqtt.Message) {
 		}
 	}
 
+mqttAck:
 	// MQTT 5.0 Request/Response: send a zero-allocation JSON ack if requested.
 	if len(msg.ResponseTopic) > 0 {
 		ack := mqttCommandAck{

@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/sntp"
 	"os"
+	"strconv"
+	"sync/atomic"
 	"time"
 
 	"pkg.si-go.dev/board/arduino/gigar1wifi"
@@ -103,6 +105,7 @@ var (
 	// scanResults holds the networks found by the scan state; the join state
 	// uses it to pick the target network's security type.
 	scanResults []wifi.ScanResult
+	wifiLinkUp  uint32
 
 	TouchController *gt911.GT911[*i2c.I2C, pin.Pin]
 	TouchState      [10]struct {
@@ -475,6 +478,11 @@ func stateBringUpWLAN(ctx context.Context) error {
 	// or call back into the proxy.
 	WifiHost.SetLinkCallback(func(up bool) {
 		if up {
+			atomic.StoreUint32(&wifiLinkUp, 1)
+		} else {
+			atomic.StoreUint32(&wifiLinkUp, 0)
+		}
+		if up {
 			fmt.Println("Wi-Fi link up")
 		} else {
 			fmt.Println("Wi-Fi link down")
@@ -547,11 +555,31 @@ func stateJoinNetwork(ctx context.Context) error {
 func stateWaitForIP(ctx context.Context) {
 	// Wait for DHCP to assign an IP address.
 	fmt.Println("Waiting for IP address...")
+	startColorHTTPServer()
+	lastDiagnostic := time.Now()
 	for {
+		if err := ctx.Err(); err != nil {
+			return
+		}
 		ip := WLAN0.IPAddress()
 		if ip != [4]byte{} {
 			fmt.Printf("IP: %d.%d.%d.%d\n", ip[0], ip[1], ip[2], ip[3])
+			n := copy(deviceIPText[:], "IP: ")
+			for i, octet := range ip {
+				if i > 0 {
+					deviceIPText[n] = '.'
+					n++
+				}
+				n += copy(deviceIPText[n:], strconv.Itoa(int(octet)))
+			}
+			deviceIPTextLen = n
+			selectedColorMode.Store(uint32(colorModeMQTT))
 			break
+		}
+		if time.Since(lastDiagnostic) >= 5*time.Second {
+			up := atomic.LoadUint32(&wifiLinkUp) != 0
+			fmt.Printf("DHCP pending: link=%t ip=%d.%d.%d.%d\n", up, ip[0], ip[1], ip[2], ip[3])
+			lastDiagnostic = time.Now()
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
