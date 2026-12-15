@@ -2,7 +2,7 @@ package main
 
 import (
 	"pkg.si-go.dev/board/arduino/gigar1wifi"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/sdram"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/sdram"
 )
 
 // SDRAM bring-up for the Arduino GIGA R1.

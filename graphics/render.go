@@ -4,8 +4,8 @@ import (
 	"asset"
 	"unsafe"
 
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/dma2d"
-	regdma2d "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/dma2d"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/dma2d"
+	regdma2d "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/reg/dma2d"
 	"pkg.si-go.dev/chip/core/hal"
 	"pkg.si-go.dev/drivers/core/display"
 )
@@ -141,7 +141,6 @@ func drawAssetRegion(dst display.Surface, src asset.Asset, r display.Rect, x, y 
 	}
 	return nil
 }
-
 
 func surfaceDMA2DFormat(format display.PixelFormat) (dma2d.Format, int, error) {
 	switch format {

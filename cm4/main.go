@@ -12,9 +12,9 @@ import (
 
 	"pkg.si-go.dev/board/arduino/gigar1wifi"
 	"pkg.si-go.dev/chip/arm/cortexm"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/pin"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/sdmmc"
 	cm4 "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm4"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/sdmmc"
 	"pkg.si-go.dev/drivers/cypress/cyw4343w/wifi"
 
 	"github.com/waj334/sigo-arduino-giga-r1-example/board"

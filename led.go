@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/pin"
 	corepwm "pkg.si-go.dev/chip/core/hal/pwm"
 	"pkg.si-go.dev/drivers/core/primitives/color"
 )
@@ -97,9 +97,9 @@ func applyLEDPackedRGB(packed uint32) {
 	}
 	atomic.StoreUint32(&ledLastApplied, key)
 
-	r8 := uint8(((packed>>16)&0xFF)*br/255)
-	g8 := uint8(((packed>>8)&0xFF)*br/255)
-	b8 := uint8((packed&0xFF)*br/255)
+	r8 := uint8(((packed >> 16) & 0xFF) * br / 255)
+	g8 := uint8(((packed >> 8) & 0xFF) * br / 255)
+	b8 := uint8((packed & 0xFF) * br / 255)
 
 	if ledChR != nil && ledChG != nil && ledChB != nil {
 		_ = ledChR.SetDuty(uint32(corepwm.Gamma16(r8)), 65535)

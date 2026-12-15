@@ -14,15 +14,14 @@ flash:
   programmer: jlink
   interface: swd
   speed: 4000
+  # Built by `make loader` from the board package's Go loader.
   loaders:
-    - path: cmsis-loader/at25sf128a_giga_r1.FLM
+    - path: bin/qspiloader.flm
       alwaysPresent: true
   jlink:
     device: STM32H747XI_M7
-    script: qspi.jlinkscript
   probeRs:
     chip: STM32H747XI
-    chipDescription: target/arduino_giga_r1.yaml
   dfu:
     vidPid: "2341:0366"
     altSettings:

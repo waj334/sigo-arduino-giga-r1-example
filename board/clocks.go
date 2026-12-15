@@ -8,12 +8,12 @@ package board
 
 import (
 	cortexm "pkg.si-go.dev/chip/arm/cortexm"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal"
 
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/flash"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/pwr"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/rcc"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/syscfg"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/reg/flash"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/reg/pwr"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/reg/rcc"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/reg/syscfg"
 )
 
 const (
