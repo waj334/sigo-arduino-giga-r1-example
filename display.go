@@ -10,8 +10,8 @@ import (
 	"github.com/waj334/sigo-arduino-giga-r1-example/graphics"
 	"pkg.si-go.dev/board/arduino/gigar1wifi"
 	"pkg.si-go.dev/chip/arm/cortexm"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/dma2d"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/rng"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/dma2d"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/rng"
 	"pkg.si-go.dev/chip/core/hal"
 	gigadisplay "pkg.si-go.dev/drivers/arduino/giga/display"
 	coredisplay "pkg.si-go.dev/drivers/core/display"
@@ -355,6 +355,10 @@ func renderFrame() hal.Error {
 
 	if provisionMode {
 		if err := renderProvision(canvas); err != nil {
+			return hal.ErrInvalidState
+		}
+	} else if wifiSetupActive() {
+		if err := renderWiFiSetup(canvas); err != nil {
 			return hal.ErrInvalidState
 		}
 	} else {

@@ -1,6 +1,8 @@
+/* The last 64 KiB of the QSPI flash (0x90FF0000) hold the saved Wi-Fi
+ * settings (settings.go), outside the image so flashing keeps them. */
 #define EXTRA_MEMORY_REGIONS \
     SDRAM_BANK1 (rwx) : ORIGIN = 0xC0000000, LENGTH = 8M \
-    QSPI_FLASH  (r)   : ORIGIN = 0x90000000, LENGTH = 16M
+    QSPI_FLASH  (r)   : ORIGIN = 0x90000000, LENGTH = 16M - 64K
 
 /* The stm32h747xi-cm7 CPU passes default regions with -D; replace them. */
 #undef HEAP_REGION

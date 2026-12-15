@@ -20,16 +20,15 @@ import (
 
 	"pkg.si-go.dev/board/arduino/gigar1wifi"
 	"pkg.si-go.dev/chip/arm/cortexm"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/dma2d"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/i2c"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/pin"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/rtc"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/timer"
+	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/hal/uart"
+	regaxi "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7/reg/axi"
 	_ "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
 	stm32h7x7 "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/cm7"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/dma2d"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/i2c"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/pin"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/qspi"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/rtc"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/timer"
-	"pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/hal/uart"
-	regaxi "pkg.si-go.dev/chip/arm/cortexm/platform/st/stm32h7x7/reg/axi"
 	"pkg.si-go.dev/drivers/core/primitives"
 	"pkg.si-go.dev/drivers/core/primitives/color"
 	"pkg.si-go.dev/drivers/cypress/cyw4343w/wifi"
@@ -288,16 +287,7 @@ func configureQSPI() error {
 		return err
 	}
 
-	if err := QSPI.MapMemory(&qspi.Command{
-		Instruction: 0x6B,
-		InstrLines:  qspi.LinesSingle,
-		AddrLines:   qspi.LinesSingle,
-		AddrSize:    qspi.AddrSize24,
-		DummyCycles: 8,
-		DataLines:   qspi.LinesQuad,
-		Direction:   qspi.DirRead,
-		SIOO:        false,
-	}); err != nil {
+	if err := QSPI.MapMemory(&qspiMapCommand); err != nil {
 		fmt.Println("qspi map failed:", err.Error())
 		return err
 	}
@@ -436,10 +426,16 @@ func stateStartPoll(ctx context.Context) {
 				return
 			}
 
+			// Frames read the flash; a settings save unmaps it.
+			qspiMu.Lock()
 			_ = renderFrame()
+			qspiMu.Unlock()
 
 			// Process touch events from the touch controller.
 			processTouch()
+			if wifiSetupActive() {
+				handleWiFiSetupTouch()
+			}
 		}
 	}()
 
@@ -511,10 +507,32 @@ func stateScanNetworks(ctx context.Context) error {
 	return nil
 }
 
+// stateJoinNetwork joins the network saved in the QSPI flash. If there is
+// none, or it cannot be joined, the user picks one on the touch screen (see
+// wifi_setup.go), which is then saved.
 func stateJoinNetwork(ctx context.Context) error {
-	// Use the security advertised by the strongest matching AP from the scan,
-	// falling back to WPA2-PSK (AES) when the network was not seen.
-	security := wifi.SecurityWPA2AESPSK
+	var status string
+	if saved, ok := loadWiFiSettings(); ok {
+		err := joinNetwork(ctx, saved.SSID, scannedSecurity(saved.SSID, saved.Security), saved.Passphrase)
+		if err == nil {
+			return registerNetDevice()
+		}
+		status = fmt.Sprintf("Could not join saved network %q: %v", saved.SSID, err)
+	} else {
+		fmt.Println("No saved Wi-Fi network")
+		status = "No saved network. Choose a network to join."
+	}
+
+	if err := runWiFiSetup(ctx, status); err != nil {
+		return err
+	}
+	return registerNetDevice()
+}
+
+// scannedSecurity returns the security the strongest access point for ssid
+// advertised in the last scan, or fallback if the scan did not see it.
+func scannedSecurity(ssid string, fallback wifi.Security) wifi.Security {
+	security := fallback
 	bestRSSI := int16(-128)
 	for _, r := range scanResults {
 		if r.SSID == ssid && r.RSSI > bestRSSI {
@@ -522,7 +540,11 @@ func stateJoinNetwork(ctx context.Context) error {
 			bestRSSI = r.RSSI
 		}
 	}
+	return security
+}
 
+// joinNetwork joins ssid. It does not register the network interface.
+func joinNetwork(ctx context.Context, ssid string, security wifi.Security, passphrase string) error {
 	fmt.Printf("Joining network %q (%s)...\n", ssid, security.String())
 	joinCtx, cancel := context.WithDeadline(ctx, time.Now().Add(30*time.Second))
 	err := WifiHost.Join(joinCtx, ssid, security, []byte(passphrase))
@@ -536,13 +558,15 @@ func stateJoinNetwork(ctx context.Context) error {
 	if rssi, err := WifiHost.RSSI(ctx); err == nil {
 		fmt.Printf("RSSI: %d dBm\n", rssi)
 	}
+	return nil
+}
 
-	// Only now that the link is up and keyed do we register the interface,
-	// which kicks off DHCP. Registering earlier starts DHCP discovery on a
-	// link that isn't up yet.
+// registerNetDevice registers the joined Wi-Fi interface with the network
+// stack. Only once the link is up and keyed: registering starts DHCP
+// discovery, which fails on a link that is not up yet.
+func registerNetDevice() error {
 	WLAN0 = lwip.RegisterNetDevice(&WifiHost)
 	fmt.Println("Registered WiFi driver as net device")
-
 	return nil
 }
 

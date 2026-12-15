@@ -122,3 +122,22 @@ func configureMPUForSharedSRAM4() {
 	mpu.Mpu.Rasr.SetSize(sram4Size)
 	mpu.Mpu.Rasr.SetEnable(true)
 }
+
+// setQSPIStronglyOrdered switches the QSPI flash's MPU region between
+// Strongly-ordered memory (on) and its usual Normal non-cacheable memory.
+// The Cortex-M7 may read Normal memory speculatively, and a speculative read
+// of the QSPI window while QUADSPI is not memory-mapped stalls the AXI bus,
+// hanging the core and the debugger. Strongly-ordered memory is never read
+// speculatively, so a settings save switches the region while the flash is
+// unmapped. Nothing else changes the MPU after startup.
+func setQSPIStronglyOrdered(on bool) {
+	tex := qspiTex
+	if on {
+		tex = 0 // TEX=000, C=0, B=0: Strongly-ordered
+	}
+	cortexm.DSB()
+	mpu.Mpu.Rnr.SetRegion(qspiRegion)
+	mpu.Mpu.Rasr.SetTex(tex)
+	cortexm.DSB()
+	cortexm.ISB()
+}
