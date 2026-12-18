@@ -44,3 +44,6 @@ cores:
       # Same as the amp-ipc example: only the CM7 programming step resets.
       # After reset the Cortex-M4 waits until the CM7 sets BOOT_C2.
       reset: false
+      # Debug the Cortex-M4's own access port (sigoc gdb --core cm4).
+      jlink:
+        device: STM32H747XI_M4
