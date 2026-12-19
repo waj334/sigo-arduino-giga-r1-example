@@ -78,15 +78,20 @@ var (
 	appCancel context.CancelFunc
 )
 
+// The SDMMC DMA reads these blobs directly, so they must be word aligned.
+//
 //sigo:section .qspi_flash
+//sigo:align 4
 //go:embed 4343WA1.bin
 var firmware []byte
 
 //sigo:section .qspi_flash
+//sigo:align 4
 //go:embed 4343W1DX_CLM.bin
 var clm []byte
 
 //sigo:section .qspi_flash
+//sigo:align 4
 //go:embed 4343W1DX_NVRAM.bin
 var nvram []byte
 
@@ -400,7 +405,7 @@ func configureNetworkHardware(ctx context.Context) error {
 		fmt.Printf("Error initializing Wi-Fi IPC: %v\n", err)
 		return err
 	}
-	stm32h7x7.BootCM4()
+	bootCM4()
 	if err := WifiHost.Attach(ctx, wifiBell); err != nil {
 		fmt.Printf("Error attaching to Cortex-M4: %v\n", err)
 		return err

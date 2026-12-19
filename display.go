@@ -288,12 +288,12 @@ func updateLogoPosition(dst graphics.Canvas) (x, y int) {
 // (0xC0400000..0xC07FFFFF), so LTDC scanout, DMA2D drawing, and CPU heap
 // traffic do not fight over open rows in the same internal bank.
 
-//sigo:section framebuffer0 .sdram_framebuffer.bank0
+//sigo:section .sdram_framebuffer.bank0
 //sigo:attribute retain
 //sigo:align 64
 var framebuffer0 [DisplaySize]byte
 
-//sigo:section framebuffer1 .sdram_framebuffer.bank1
+//sigo:section .sdram_framebuffer.bank1
 //sigo:attribute retain
 //sigo:align 64
 var framebuffer1 [DisplaySize]byte

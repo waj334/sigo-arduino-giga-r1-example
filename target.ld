@@ -10,11 +10,6 @@
 #define HEAP_REGION SDRAM_BANK1
 #define STACK_REGION DTCM
 
-/* Code and .data load images go in flash bank 1 only: bank 2 (0x08100000)
- * holds the Cortex-M4 image (cm4/). The default, FLASH, spans both banks, so
- * an oversized CM7 image would silently overlap the CM4's. */
-#define TEXT_REGION FLASH1
-
 #define HEAP_RESERVED_SECTIONS \
     .sdram_framebuffer (NOLOAD) : ALIGN(0x200000) \
     { \
@@ -49,6 +44,14 @@ SECTIONS
         __qspi_flash_end = .;
     } > QSPI_FLASH
 }
+
+/* Code and .data load images go in FLASH (target.yaml), up to the Cortex-M4's
+ * image, which starts CM4_TEXT_OFFSET into it. main.go boots the Cortex-M4
+ * from __cm4_image_start (stm32h7x7.SetCM4BootAddress). */
+__cm4_image_start = ORIGIN(FLASH) + (CM4_TEXT_OFFSET);
+ASSERT(__cm4_image_start % 0x20000 == 0, "CM4_TEXT_OFFSET (target.yaml) isn't on a 128 KiB flash sector boundary")
+ASSERT(__data_source + __data_size <= __cm4_image_start, "CM7 image overlaps the CM4 image (CM4_TEXT_OFFSET in target.yaml)")
+
 /* The top 128 KiB of AXI SRAM (0x24060000) belongs to the Cortex-M4's Wi-Fi
  * driver: shared TX buffers and its SDIO DMA pools (wlanipc.NetWindowBase).
  * Nothing the Cortex-M7 links may reach into it. */

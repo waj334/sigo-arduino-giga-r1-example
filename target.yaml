@@ -5,6 +5,15 @@ float: hardfp
 debug: true
 opt: "z"
 
+# Flash layout: the Cortex-M4's image takes the last 256 KiB of the 2 MiB
+# flash, from 0x081C0000, and the Cortex-M7's the rest, across both banks.
+# Both cores' linker scripts see CM4_TEXT_OFFSET: the CM4 links its image
+# there (TEXT_OFFSET below), and the CM7 points the option byte
+# BOOT_CM4_ADD0 at it before starting the CM4 (__cm4_image_start in
+# target.ld). Keep it on a 128 KiB flash sector boundary.
+linkerDefines:
+  CM4_TEXT_OFFSET: "0x1C0000"
+
 # Combined image: building every core (`sigoc build` without --core) also
 # merges the per-core images below into this one ELF, which programs both
 # cores at once. Debug each core with its own ELF.
@@ -32,13 +41,20 @@ cores:
   - name: cm7
     package: .
     cpu: stm32h747xi-cm7
-    stackSize: 32768
+    regions:
+      text: FLASH
+    stackSize: 16K
     tags:
       - enable_tls
     output: ./bin/cm7.elf
   - name: cm4
     package: ./cm4
     cpu: stm32h747xi-cm4
+    regions:
+      text: FLASH
+    stackSize: 16K
+    linkerDefines:
+      TEXT_OFFSET: CM4_TEXT_OFFSET
     output: ./bin/cm4.elf
     flash:
       # Same as the amp-ipc example: only the CM7 programming step resets.
