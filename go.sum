@@ -1,8 +1,8 @@
 golang.org/x/exp v0.0.0-20250620022241-b7579e27df2b h1:M2rDM6z3Fhozi9O7NWsxAkg/yqS/lQJ6PmkyIV3YP+o=
 golang.org/x/exp v0.0.0-20250620022241-b7579e27df2b/go.mod h1:3//PLf8L/X+8b4vuAfHzxeRUl04Adcb341+IGKfnqS8=
-pkg.si-go.dev/board v0.0.0-20261220140201-bd26fd0e31bc h1:BdiXR4M9j2vUxVJ4HN/3bWb55VHpsqcMyb6Np9z9Zy8=
-pkg.si-go.dev/board v0.0.0-20261220140201-bd26fd0e31bc/go.mod h1:0fVbzthuzEPQGmQ+s0AlcZYbCuIc6Rj7kT5vVdXj5RI=
-pkg.si-go.dev/chip v0.0.0-20261220135925-cb5199826c44 h1:ldV5RORMvhhYRHdoljrOmoQvhNCouOaCjhRt/vnMYx8=
-pkg.si-go.dev/chip v0.0.0-20261220135925-cb5199826c44/go.mod h1:n7XNU0mvYv+UHFsYoNMRinFfUmcNR+HSDdXVMBQ9B18=
-pkg.si-go.dev/drivers v0.0.0-20261220140103-a001e6fc34b4 h1:wQbt4/1EjF6PgF9P13+f1RIr+rJNhl0wnYmYuLTd2/Y=
-pkg.si-go.dev/drivers v0.0.0-20261220140103-a001e6fc34b4/go.mod h1:aLnk40x8G83l/Kd1b8m4E9Z5zBjdvvvHDZ+izlNcVPg=
+pkg.si-go.dev/board v0.0.0-20261220161730-71e5018707e2 h1:WzwH6xg2SlkTOYg4udYeZ+IYnj5eKJazU0g6K1xI86Q=
+pkg.si-go.dev/board v0.0.0-20261220161730-71e5018707e2/go.mod h1:1f8+J07a/iFQPnCmX4ZeemCVuA8CzKm/3+BwkHMkp2A=
+pkg.si-go.dev/chip v0.0.0-20261220161626-816d2386bd41 h1:Ufz6kOSkDn9ZS4xWumHGnSm+JMBuVFbCjjaszI8jk40=
+pkg.si-go.dev/chip v0.0.0-20261220161626-816d2386bd41/go.mod h1:n7XNU0mvYv+UHFsYoNMRinFfUmcNR+HSDdXVMBQ9B18=
+pkg.si-go.dev/drivers v0.0.0-20261220161702-9d63024f1482 h1:tHrlZ9FO1FFvj8lBnpRoDBZsILRiuI6+lgwJwTtDTts=
+pkg.si-go.dev/drivers v0.0.0-20261220161702-9d63024f1482/go.mod h1:o1YC9/PKaV6WArNVpxjG1wcny1wcRxoeXwOadBxO2eA=
