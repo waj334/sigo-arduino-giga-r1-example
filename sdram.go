@@ -30,7 +30,7 @@ func initSDRAM() {
 		TXSR: 7,
 		TMRD: 2,
 	}
-	config.RT = 0x0000C0C
+	config.RT = 1542 // FMC_SDRTR.COUNT, in SDCLK cycles (was 0xC0C, pre-shifted)
 	config.PowerUpDelayCycles = 200_000
 	_ = sdram.Configure(config)
 }
