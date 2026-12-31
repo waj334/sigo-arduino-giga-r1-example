@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mailbox"
 	"net"
 	"net/backend/lwip"
 	_ "net/backend/lwip/bind"
@@ -116,11 +115,7 @@ var (
 		Position primitives.Point[uint16]
 		Down     bool
 	}
-	TouchPoints  [10][10]gt911.TouchPoint
-	TouchMailbox mailbox.Mailbox[
-		[10]gt911.TouchPoint,
-		mailbox.Slice[[10]gt911.TouchPoint],
-	]
+	TouchCh = make(chan [10]gt911.TouchPoint, 10)
 
 	ArmRedraw = false
 )
@@ -155,9 +150,6 @@ func init() {
 		panic(err)
 	}
 	stm32h7x7.IrqTim2.SetPriority(1)
-
-	// Init the touch controller mailbox
-	TouchMailbox.Init(TouchPoints[:], mailbox.Coalesce)
 }
 
 func main() {
@@ -182,7 +174,8 @@ func processTouch() {
 		}
 	}
 
-	if points, ok := TouchMailbox.TryRecv(); ok {
+	select {
+	case points := <-TouchCh:
 		seen := uint32(0)
 		for _, point := range points {
 			if int(point.ID) >= len(TouchState) || !point.Valid {
@@ -212,6 +205,7 @@ func processTouch() {
 		} else if ArmRedraw {
 			ArmRedraw = false
 		}
+	default:
 	}
 }
 
@@ -242,7 +236,10 @@ func configureTouchController() error {
 	touchConfig.OnTouch = func(points []gt911.TouchPoint) {
 		var p [10]gt911.TouchPoint
 		copy(p[:], points)
-		TouchMailbox.TrySend(p)
+		select {
+		case TouchCh <- p:
+		default:
+		}
 	}
 	touchConfig.ReadInInterrupt = false
 	TouchController, err = gt911.NewGT911(touchConfig)
